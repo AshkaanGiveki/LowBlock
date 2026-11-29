@@ -57,7 +57,8 @@ export async function readMatchIntelligence(
     const providerHistory = match.provider === "sportsapi" ? historical?.providerHistory ?? null : null;
     const canonicalFinal = ["FINISHED", "FT", "AET", "VOID", "CANCELLED", "POSTPONED"].includes(String(match.status).toUpperCase());
     const cachedScore = snapshot?.score as any;
-    const score = canonicalFinal ? { ...cachedScore, home: match.homeGoals ?? null, away: match.awayGoals ?? null, status: match.status, elapsed: match.elapsed ?? cachedScore?.elapsed ?? null, penalties: { home: match.homePenaltyGoals ?? null, away: match.awayPenaltyGoals ?? null } } : cachedScore;
+    const canonicalPreferred = canonicalFinal || !cachedScore || (cachedScore.status === "SCHEDULED" && match.status !== "SCHEDULED");
+    const score = canonicalPreferred ? { ...cachedScore, home: match.homeGoals ?? null, away: match.awayGoals ?? null, status: match.status, elapsed: match.elapsed ?? null, penalties: { home: match.homePenaltyGoals ?? null, away: match.awayPenaltyGoals ?? null } } : { ...cachedScore, home: cachedScore.home ?? match.homeGoals ?? null, away: cachedScore.away ?? match.awayGoals ?? null };
     const payload = {
       match,
       live: snapshot ? {

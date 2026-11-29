@@ -240,7 +240,7 @@ describe("sportsapi match monitor and background handlers", () => {
     expect(snap.score.statusDescription).toBe("2nd half");
   });
 
-  it("accepts nested live-score event batches and keeps a visible live clock", () => {
+  it("accepts nested live-score event batches without inventing a missing clock", () => {
     const monitor = getMatchMonitorService();
     monitor.subscribeMatchChannels("99006");
 
@@ -261,7 +261,7 @@ describe("sportsapi match monitor and background handlers", () => {
     expect(snap.score.status).toBe("LIVE");
     expect(snap.score.home).toBe(0);
     expect(snap.score.away).toBe(0);
-    expect(snap.score.elapsed).toBe(1);
+    expect(snap.score.elapsed).toBeNull();
   });
   it("ignores global score updates for matches outside bounded subscriptions", () => {
     const monitor = getMatchMonitorService();
@@ -280,6 +280,14 @@ describe("sportsapi match monitor and background handlers", () => {
     const monitor = getMatchMonitorService();
     for (let n = 0; n < 400; n++) monitor.getSnapshot(String(800000 + n));
     expect(monitor.getMetrics().trackedSnapshots).toBeLessThanOrEqual(256);
+  });
+
+  it("uses a supplied second-half period anchor instead of resetting the match clock to zero", () => {
+    const monitor = getMatchMonitorService();
+    const id = "99009";
+    monitor.subscribeMatchChannels(id);
+    monitor.handleWsMessage("live-scores", { event: { id, status: { type: "inprogress", description: "2nd half" }, time: { currentPeriodStartTimestamp: Math.floor(Date.now()/1000)-600 }, homeScore: 0, awayScore: 0 } });
+    expect(monitor.getSnapshot(id).score.elapsed).toBe(55);
   });
 
 });

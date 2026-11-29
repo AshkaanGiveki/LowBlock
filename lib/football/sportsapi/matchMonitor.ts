@@ -171,6 +171,25 @@ function providerPeriodStart(event: any): number | null {
   return numeric > 1e11 ? numeric / 1000 : numeric;
 }
 
+// Use a supplied match minute or a provider period anchor plus a known phase.
+function providerElapsed(event: any): number | null {
+  for (const value of [event?.time?.minute, event?.time?.elapsed, event?.minute, event?.elapsed]) {
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 150) return Math.floor(value);
+  }
+  const description = String(event?.status?.description ?? event?.status ?? "").toUpperCase();
+  if (/HALF.?TIME/.test(description)) return 45;
+  const code = Number(event?.status?.code);
+  const offset = /2ND HALF|SECOND HALF/.test(description) || code === 7 ? 45
+    : /1ST HALF|FIRST HALF/.test(description) || code === 6 ? 0
+    : /EXTRA TIME.*2ND|2ND.*EXTRA TIME/.test(description) ? 105
+    : /EXTRA TIME.*1ST|1ST.*EXTRA TIME/.test(description) ? 90
+    : null;
+  const start = providerPeriodStart(event);
+  if (start == null || offset == null) return null;
+  const minutes = Math.floor((Date.now() / 1000 - start) / 60);
+  return minutes >= 0 && minutes <= 70 ? offset + minutes : null;
+}
+
 function personName(value: any): string | null {
   if (typeof value === "string" && value.trim()) return value.trim();
   if (!value || typeof value !== "object") return null;
@@ -218,12 +237,14 @@ function reconcileScoreFromIncidents(snapshot: LiveMatchSnapshot, incidents: Liv
     .map((incident) => String(incident.detail || "").toLowerCase());
   if (periodDetails.some((detail) => detail.includes("ft") || detail.includes("full time") || detail.includes("ended"))) {
     snapshot.score.status = "FINISHED";
-    snapshot.score.elapsed = 90;
+    const finalIncident = incidents.filter(incident => incident.type === "period" && /\bft\b|full time|ended/i.test(String(incident.detail ?? ""))).at(-1);
+    if (finalIncident && Number.isFinite(finalIncident.time) && finalIncident.time > 0) snapshot.score.elapsed = finalIncident.time;
   }
 }
 
 class MatchMonitorService {
   private snapshots = new Map<string, LiveMatchSnapshot>();
+  private confirmedStatus = new Set<string>();
   private listeners = new Map<string, Set<StateListener>>();
   private initialized = false;
 
@@ -286,6 +307,7 @@ class MatchMonitorService {
       this.snapshots.delete(id);
       this.lastDbSync.delete(id);
       this.scoredFinishedMatches.delete(id);
+      this.confirmedStatus.delete(id);
     }
   }
 
@@ -330,7 +352,7 @@ class MatchMonitorService {
     const scoreBeforeLoad = JSON.stringify(snapshot.score);
     try {
       const db = await getDb();
-      const existing = await db.collection<any>("matchDetails").findOne({ matchId });
+      const existing = await db.collection<any>("matchDetails").findOne({ matchId, provider: "sportsapi" });
       if (existing) {
         if (existing.score) snapshot.score = { ...snapshot.score, ...existing.score };
         if (existing.incidents && existing.incidents.length > 0) {
@@ -368,12 +390,9 @@ class MatchMonitorService {
         }
         snapshot.score.elapsed ??= matchRecord.elapsed ?? null;
         if (snapshot.score.status === "LIVE") {
-          const periodStart = providerPeriodStart(matchRecord.rawApiResponse);
-          if (periodStart) {
-            const calculated = Math.floor(
-              (Date.now() / 1000 - periodStart) / 60,
-            );
-            snapshot.score.elapsed = Math.min(130, Math.max(1, calculated));
+          const elapsed = providerElapsed(matchRecord.rawApiResponse);
+          if (elapsed != null) {
+            snapshot.score.elapsed = elapsed;
           } else if (snapshot.score.elapsed === 1) {
             // A persisted fallback value of 1 is not trustworthy. Do not
             // show a false minute until the provider supplies a clock anchor.
@@ -453,11 +472,11 @@ class MatchMonitorService {
       // Main match update (score, status, time)
       const ev = data.event || data.match || data.data?.event || data.data?.match || data;
       if (ev.status) {
+        this.confirmedStatus.add(matchId);
         const type = String(ev.status.type || "").toLowerCase();
         const desc = String(ev.status.description || "").toUpperCase();
         if (type === "finished" || desc === "ENDED" || desc === "FT" || desc === "AET" || desc === "AFTER ET" || ev.status.code === 100) {
           snapshot.score.status = "FINISHED";
-          snapshot.score.elapsed = 90;
         } else if (type === "inprogress" || desc === "INPROGRESS" || desc === "1ST HALF" || desc === "2ND HALF" || desc === "HALFTIME") {
           snapshot.score.status = "LIVE";
         } else if (type === "notstarted" || desc === "NOT STARTED" || ev.status.code === 0) {
@@ -468,8 +487,8 @@ class MatchMonitorService {
         }
         snapshot.score.statusDescription = ev.status.description;
       }
-      if (ev.homeScore) {
-        snapshot.score.home = ev.homeScore.display ?? ev.homeScore.current ?? snapshot.score.home;
+      if (ev.homeScore !== undefined) {
+        snapshot.score.home = providerScoreValue(ev.homeScore, snapshot.score.home);
         snapshot.score.penalties = {
           home: providerPenaltyValue(ev.homeScore, snapshot.score.penalties?.home ?? null),
           away: providerPenaltyValue(ev.awayScore, snapshot.score.penalties?.away ?? null),
@@ -483,19 +502,11 @@ class MatchMonitorService {
           away: ev.awayScore?.period2 ?? snapshot.score.period2?.away ?? null,
         };
       }
-      if (ev.awayScore) {
-        snapshot.score.away = ev.awayScore.display ?? ev.awayScore.current ?? snapshot.score.away;
+      if (ev.awayScore !== undefined) {
+        snapshot.score.away = providerScoreValue(ev.awayScore, snapshot.score.away);
       }
-      if (snapshot.score.status === "FINISHED") {
-        snapshot.score.elapsed = 90;
-      } else if (snapshot.score.status === "SCHEDULED") {
-        snapshot.score.elapsed = null;
-      } else if (providerPeriodStart(ev)) {
-        const calc = Math.floor(
-          (Date.now() / 1000 - providerPeriodStart(ev)!) / 60,
-        );
-        snapshot.score.elapsed = Math.min(130, Math.max(1, calc));
-      }
+      if (snapshot.score.status === "SCHEDULED") snapshot.score.elapsed = null;
+      else snapshot.score.elapsed = providerElapsed(ev) ?? snapshot.score.elapsed;
     } else if (subType === "incidents") {
       const rawIncidents = data.incidents || data.data?.incidents || (Array.isArray(data) ? data : []);
       const parsed: LiveIncident[] = [];
@@ -659,12 +670,12 @@ class MatchMonitorService {
         snap.lastUpdateAt = Date.now();
 
         if (ev.status) {
+          this.confirmedStatus.add(matchId);
           const statusObject = typeof ev.status === "object" ? ev.status : { description: ev.status };
           const type = String(statusObject.type || "").toLowerCase();
           const desc = String(statusObject.description || "").toUpperCase();
           if (type === "finished" || desc === "ENDED" || desc === "FT" || desc === "AET" || desc === "AFTER ET" || ev.status.code === 100) {
             snap.score.status = "FINISHED";
-            snap.score.elapsed = 90;
           } else if (type === "inprogress" || desc === "INPROGRESS" || desc === "1ST HALF" || desc === "2ND HALF" || desc === "HALFTIME") {
             snap.score.status = "LIVE";
           } else if (type === "notstarted" || desc === "NOT STARTED" || ev.status.code === 0) {
@@ -694,18 +705,8 @@ class MatchMonitorService {
         if (ev.awayScore !== undefined) {
           snap.score.away = providerScoreValue(ev.awayScore, snap.score.away);
         }
-        if (snap.score.status === "FINISHED") {
-          snap.score.elapsed = 90;
-        } else if (snap.score.status === "SCHEDULED") {
-          snap.score.elapsed = null;
-        } else if (providerPeriodStart(ev)) {
-          const calc = Math.floor(
-            (Date.now() / 1000 - providerPeriodStart(ev)!) / 60,
-          );
-          snap.score.elapsed = Math.min(130, Math.max(1, calc));
-          } else if (snap.score.elapsed === null) {
-            snap.score.elapsed = 1;
-        }
+        if (snap.score.status === "SCHEDULED") snap.score.elapsed = null;
+        else snap.score.elapsed = providerElapsed(ev) ?? snap.score.elapsed;
 
         this.broadcast(matchId, snap);
         this.persistMatchState(matchId, snap);
@@ -774,7 +775,9 @@ class MatchMonitorService {
       const updateFields: any = {
         updatedAt: new Date(),
       };
-      if (snapshot.score.status) updateFields.status = snapshot.score.status;
+      // A stats or lineup packet can arrive before the first score packet.
+      // Do not write the empty snapshot’s default scheduled status over a real fixture.
+      if (this.confirmedStatus.has(matchId) || snapshot.score.status === "FINISHED") updateFields.status = snapshot.score.status;
       if (snapshot.score.home !== null && snapshot.score.home !== undefined) {
         updateFields.homeGoals = snapshot.score.home;
       }
@@ -798,7 +801,7 @@ class MatchMonitorService {
       const detailsUpdate: any = {
         matchId,
         provider: "sportsapi",
-        score: snapshot.score,
+        ...(this.confirmedStatus.has(matchId) || snapshot.score.status === "FINISHED" || snapshot.score.home != null || snapshot.score.away != null ? { score: snapshot.score } : {}),
         rawProviderPayload: snapshot.rawProviderPayload || {},
         updatedAt: new Date(),
       };
@@ -836,8 +839,8 @@ class MatchMonitorService {
       });
 
       // 3. Trigger score engine if match is newly finished
-      if (snapshot.score.status === "FINISHED" && snapshot.score.home != null && snapshot.score.away != null) {
-        const fingerprint = JSON.stringify([snapshot.score.home, snapshot.score.away, snapshot.score.penalties ?? null]);
+      if ((snapshot.score.status === "FINISHED" && snapshot.score.home != null && snapshot.score.away != null) || (this.confirmedStatus.has(matchId) && this.scoredFinishedMatches.has(matchId) && snapshot.score.status !== "FINISHED")) {
+        const fingerprint = JSON.stringify([snapshot.score.status, snapshot.score.home, snapshot.score.away, snapshot.score.penalties ?? null]);
         if (this.scoredFinishedMatches.get(matchId) !== fingerprint) {
           const { queueFinishedMatchScoring } = await import("./scoringBatch");
           await queueFinishedMatchScoring(matchId);

@@ -51,6 +51,9 @@ export async function flushFinishedMatchScoring(): Promise<void> {
   let renewal: ReturnType<typeof setInterval> | null = null;
   try {
     const db = await getDb();
+    const queue = db.collection<any>("liveFinishedScoringQueue");
+    const pending = await queue.find({}).sort({ updatedAt: 1 }).limit(1).toArray();
+    if (!pending.length) return;
     const leases = db.collection<any>("lowblockWorkerLeases");
     const now = new Date();
     await leases.updateOne(
@@ -83,7 +86,6 @@ export async function flushFinishedMatchScoring(): Promise<void> {
     }, RENEW_MS);
     renewal.unref?.();
 
-    const queue = db.collection<any>("liveFinishedScoringQueue");
     const batch = await queue.find({}).sort({ updatedAt: 1 }).limit(100).toArray();
     if (!batch.length) return;
     const { runLeaderboardEngine } = await import("@/lib/scoring/scoreEngine");
