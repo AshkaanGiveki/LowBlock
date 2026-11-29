@@ -104,9 +104,11 @@ export function MatchIntelligence({ matchId, initialMatch }: { matchId: string; 
     let etag: string | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let latest: MatchIntel | null = null;
+    let refreshing = false;
     const clear = () => { if (timer) clearTimeout(timer); timer = null; };
     const refresh = async () => {
-      if (!active || document.visibilityState === "hidden") return;
+      if (!active || refreshing || document.visibilityState === "hidden") return;
+      refreshing = true;
       try {
         const response = await fetch("/api/matches/" + encodeURIComponent(matchId) + "/intelligence" + (initialMatch?.provider ? "?provider=" + encodeURIComponent(initialMatch.provider) : ""), {
           cache: "no-store",
@@ -122,6 +124,7 @@ export function MatchIntelligence({ matchId, initialMatch }: { matchId: string; 
       } catch {
         if (active) setError(true);
       } finally {
+        refreshing = false;
         if (active) setLoading(false);
         if (active && document.visibilityState === "visible") {
           const delay = pollingDelay(latest?.match || initialMatch, latest?.live ?? null);

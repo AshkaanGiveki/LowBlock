@@ -1,3 +1,4 @@
+import { WOMENS_FIXTURE_MONGO_EXCLUSIONS } from "@/lib/football/fixtureEligibility";
 import { getSportsApiWsManager, isSportsApiRealtimeEnabled } from "./ws";
 import { getDb } from "@/lib/db/mongo";
 
@@ -31,6 +32,7 @@ async function performActiveMatchSubscriptionSync(): Promise<void> {
       .collection<any>("matches")
       .find({
         provider: "sportsapi",
+        duplicateOf: { $exists: false }, rawApiResponse: { $exists: true }, $nor: [{ leagueCode: "TR_SC", "rawApiResponse.league.id": 207 }, ...WOMENS_FIXTURE_MONGO_EXCLUSIONS],
         kickoffAt: { $gte: fromTime, $lte: toTime },
         status: { $in: ["LIVE", "IN_PLAY", "PAUSED", "SUSPENDED", "SCHEDULED"] },
       })

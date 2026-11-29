@@ -84,7 +84,10 @@ export function MatchAnalytics({
   const [predictionsLoading, setPredictionsLoading] = useState(false);
   const drawerRef = useRef<HTMLElement | null>(null);
 
-  const query = clubId ? `?clubId=${encodeURIComponent(clubId)}` : "";
+  const queryParams = new URLSearchParams();
+  if (clubId) queryParams.set("clubId", clubId);
+  if (initialMatch?.provider) queryParams.set("provider", initialMatch.provider);
+  const query = queryParams.size ? "?" + queryParams.toString() : "";
   const loadPredictions = () => {
     if (!data || data.predictionsLoaded || predictionsLoading) return;
     setPredictionsLoading(true);
@@ -150,14 +153,16 @@ export function MatchAnalytics({
     let active = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let etag: string | null = null;
+    let refreshing = false;
     const refresh = async () => {
-      if (!active || document.visibilityState === "hidden") return;
+      if (!active || refreshing || document.visibilityState === "hidden") return;
+      refreshing = true;
       try {
         const response = await fetch("/api/matches/" + encodeURIComponent(matchId) + "/live" + (data?.match?.provider ? "?provider=" + encodeURIComponent(data.match.provider) : ""), {
           cache: "no-store",
           headers: etag ? { "If-None-Match": etag } : {},
         });
-        if (response.ok && response.status !== 304) {
+        if (active && response.ok && response.status !== 304) {
           const payload = await response.json();
           etag = response.headers.get("etag");
           const snapshot = payload;
@@ -178,8 +183,9 @@ export function MatchAnalytics({
           }
         }
       } catch {
-        setIsLiveConnected(false);
+        if (active) setIsLiveConnected(false);
       } finally {
+        refreshing = false;
         if (active && document.visibilityState === "visible") {
           timer = setTimeout(refresh, 30_000 + Math.floor(Math.random() * 5000));
         }

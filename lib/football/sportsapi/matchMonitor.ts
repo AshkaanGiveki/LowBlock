@@ -426,7 +426,7 @@ class MatchMonitorService {
   }
 
   public handleWsMessage(channel: string, payload: any) {
-    if (!payload) return;
+    if (!payload || !isSportsApiRealtimeEnabled()) return;
     const data = expandProviderDelta(payload?.data || payload);
     if (!data) return;
 
@@ -441,6 +441,7 @@ class MatchMonitorService {
     if (!matchMatch) return;
 
     const matchId = matchMatch[1];
+    if (process.env.NODE_ENV !== "test" && !getSportsApiWsManager().getStatus().activeSubscriptions.includes("match:" + matchId)) return;
     const subType = matchMatch[2]; // undefined (score/match), incidents, stats, lineups, odds
 
     const snapshot = this.getSnapshot(matchId);
@@ -765,7 +766,7 @@ class MatchMonitorService {
   }
 
   private async persistMatchStateInternal(matchId: string, snapshot: LiveMatchSnapshot) {
-
+    if (!isSportsApiRealtimeEnabled()) return;
     try {
       const db = await getDb();
 
@@ -818,7 +819,7 @@ class MatchMonitorService {
       }
 
       await db.collection("matchDetails").updateOne(
-        { matchId },
+        { matchId, provider: "sportsapi" },
         {
           $set: detailsUpdate,
           $setOnInsert: { createdAt: new Date() },

@@ -1,3 +1,4 @@
+import { WOMENS_FIXTURE_MONGO_EXCLUSIONS } from "@/lib/football/fixtureEligibility";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db/mongo";
@@ -23,16 +24,16 @@ export async function readMatchIntelligence(
   if (requestedProvider && !["sportsapi", "football-api"].includes(requestedProvider)) {
     return NextResponse.json({ error: "Invalid provider" }, { status: 400 });
   }
-  const preferredProvider = requestedProvider || (process.env.FOOTBALL_DATA_PROVIDER === "api-football" ? "football-api" : "sportsapi");
+  const preferredProvider = requestedProvider || (["api-football", "football-api", "current"].includes(process.env.FOOTBALL_DATA_PROVIDER ?? "") ? "football-api" : "sportsapi");
   try {
     const db = await getDb();
     const [match, insights, cachedLive] = await Promise.all([
       db.collection<any>("matches").findOne(
-        { provider: preferredProvider, providerMatchId: matchId },
-        { projection: { _id: 0, provider: 1, providerMatchId: 1, leagueCode: 1, kickoffAt: 1, status: 1, homeTeam: 1, awayTeam: 1, homeGoals: 1, awayGoals: 1 } },
+        { provider: preferredProvider, providerMatchId: matchId, duplicateOf: { $exists: false }, rawApiResponse: { $exists: true }, $nor: [{ leagueCode: "TR_SC", "rawApiResponse.league.id": 207 }, ...WOMENS_FIXTURE_MONGO_EXCLUSIONS] },
+        { projection: { _id: 0, provider: 1, providerMatchId: 1, leagueCode: 1, kickoffAt: 1, status: 1, homeTeam: 1, awayTeam: 1, homeGoals: 1, awayGoals: 1, elapsed: 1, homePenaltyGoals: 1, awayPenaltyGoals: 1 } },
       ),
       db.collection<any>("footballMatchIntelligence")
-        .find({ _id: { $in: ["sportsapi:" + matchId, "football-api:" + matchId] } })
+        .find({ _id: { $in: [preferredProvider + ":" + matchId] } }, { projection: { provider: 1, local: 1, h2h: 1, providerHistory: 1, standings: 1, standingsVerified: 1, standingsUpdatedAt: 1, localUpdatedAt: 1 } })
         .limit(2).toArray(),
       readCachedLiveMatch(matchId),
     ]);
@@ -54,10 +55,13 @@ export async function readMatchIntelligence(
       : null;
     const local = historical?.local ?? null;
     const providerHistory = match.provider === "sportsapi" ? historical?.providerHistory ?? null : null;
+    const canonicalFinal = ["FINISHED", "FT", "AET", "VOID", "CANCELLED", "POSTPONED"].includes(String(match.status).toUpperCase());
+    const cachedScore = snapshot?.score as any;
+    const score = canonicalFinal ? { ...cachedScore, home: match.homeGoals ?? null, away: match.awayGoals ?? null, status: match.status, elapsed: match.elapsed ?? cachedScore?.elapsed ?? null, penalties: { home: match.homePenaltyGoals ?? null, away: match.awayPenaltyGoals ?? null } } : cachedScore;
     const payload = {
       match,
       live: snapshot ? {
-        score: snapshot.score ?? null,
+        score: score ?? null,
         incidents: snapshot.incidents ?? [],
         stats: snapshot.stats ?? [],
         lineups: snapshot.lineups ?? null,

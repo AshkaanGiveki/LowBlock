@@ -1,3 +1,4 @@
+import { WOMENS_FIXTURE_MONGO_EXCLUSIONS } from "@/lib/football/fixtureEligibility";
 import type { Db } from "mongodb";
 
 export type HistoricalResult = "W" | "D" | "L";
@@ -82,7 +83,7 @@ export async function buildLocalHistory(db: Db, match: Fixture) {
     return { form: { home: [], away: [] }, h2h: [], coverage: "partial-imported-fixtures" as const };
   }
   const collection = db.collection<Fixture>("matches");
-  const base = { provider: match.provider, status: "FINISHED", kickoffAt: { $lt: cutoff } };
+  const base = { provider: match.provider, status: "FINISHED", kickoffAt: { $lt: cutoff }, duplicateOf: { $exists: false }, $nor: WOMENS_FIXTURE_MONGO_EXCLUSIONS };
   const teamQuery = (id: number) => ({
     ...base,
     $or: [{ "homeTeam.id": id }, { "awayTeam.id": id }],
@@ -109,6 +110,7 @@ export async function refreshLocalMatchIntelligence(db: Db, now = new Date()) {
   // Only match windows that users are likely to open; avoid full-table reads.
   const matches = await db.collection<Fixture>("matches").find({
     provider: { $in: ["sportsapi", "football-api"] },
+    duplicateOf: { $exists: false }, rawApiResponse: { $exists: true }, $nor: [{ leagueCode: "TR_SC", "rawApiResponse.league.id": 207 }, ...WOMENS_FIXTURE_MONGO_EXCLUSIONS],
     kickoffAt: {
       $gte: new Date(now.getTime() - 18 * 60 * 60_000),
       $lte: new Date(now.getTime() + 48 * 60 * 60_000),

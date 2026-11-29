@@ -1,3 +1,4 @@
+import { WOMENS_FIXTURE_MONGO_EXCLUSIONS } from "@/lib/football/fixtureEligibility";
 import { ObjectId } from "mongodb";
 import { NextResponse } from "next/server";
 import { currentUserId } from "@/lib/auth/session";
@@ -17,13 +18,17 @@ export async function GET(
   const url = new URL(req.url);
   const clubId = url.searchParams.get("clubId");
   const includePredictions = url.searchParams.get("includePredictions") === "true";
+  const requestedProvider = url.searchParams.get("provider");
+  if (requestedProvider && !["football-api", "sportsapi"].includes(requestedProvider)) return NextResponse.json({ error: "Invalid provider" }, { status: 400 });
+  const preferredProvider = requestedProvider || (["api-football", "football-api", "current"].includes(process.env.FOOTBALL_DATA_PROVIDER ?? "") ? "football-api" : "sportsapi");
   const db = await getDb();
   const viewer = await currentUserId();
   const match = await db
     .collection<any>("matches")
     .findOne({
-      provider: { $in: ["football-api", "sportsapi"] },
+      provider: preferredProvider,
       providerMatchId: matchId,
+      duplicateOf: { $exists: false }, rawApiResponse: { $exists: true }, $nor: [{ leagueCode: "TR_SC", "rawApiResponse.league.id": 207 }, ...WOMENS_FIXTURE_MONGO_EXCLUSIONS],
     });
   if (!match)
     return NextResponse.json({ error: "match not found" }, { status: 404 });

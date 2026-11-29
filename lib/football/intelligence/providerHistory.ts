@@ -1,3 +1,4 @@
+import { isWomensFootballFixture, WOMENS_FIXTURE_MONGO_EXCLUSIONS } from "@/lib/football/fixtureEligibility";
 import type { Db } from "mongodb";
 import { env } from "@/lib/env";
 import { fetchSportsApi } from "@/lib/football/sportsapi/rest";
@@ -55,6 +56,7 @@ export function parseSportsApiTeamLast(response: unknown, teamId: number, cutoff
   const events = Array.isArray(data?.events) ? data.events : [];
   const output: FormFixture[] = [];
   for (const event of events) {
+    if (isWomensFootballFixture(event)) continue;
     const id = event?.id ?? event?.eventId;
     const start = typeof event?.startTimestamp === "number"
       ? new Date(event.startTimestamp * 1000) : new Date(event?.startDate ?? NaN);
@@ -105,10 +107,12 @@ export async function syncSportsApiProviderHistory(db: Db, now = new Date()) {
   const today = now.toISOString().slice(0, 10);
   const historyBudget = db.collection<any>("sportsApiHistoryBudget");
   await historyBudget.updateOne({ _id: today }, { $setOnInsert: { used: 0, createdAt: now } }, { upsert: true });
+  let exhausted = false;
   const reserve = async () => {
     const booked = await historyBudget.findOneAndUpdate(
       { _id: today, used: { $lt: 18 } }, { $inc: { used: 1 } }, { returnDocument: "after" },
     );
+    if (!booked) exhausted = true;
     return Boolean(booked);
   };
   let attempts = 0;
@@ -121,12 +125,16 @@ export async function syncSportsApiProviderHistory(db: Db, now = new Date()) {
   };
   const matches = await db.collection<any>("matches").find({
     provider: "sportsapi",
+    duplicateOf: { $exists: false }, rawApiResponse: { $exists: true }, $nor: [{ leagueCode: "TR_SC", "rawApiResponse.league.id": 207 }, ...WOMENS_FIXTURE_MONGO_EXCLUSIONS],
     kickoffAt: { $gte: new Date(now.getTime() - 5 * 60 * 60_000), $lte: new Date(now.getTime() + 48 * 60 * 60_000) },
     status: { $in: ["SCHEDULED", "LIVE", "IN_PLAY", "PAUSED", "SUSPENDED"] },
   }, { projection: { provider: 1, providerMatchId: 1, kickoffAt: 1, status: 1, homeTeam: 1, awayTeam: 1 } })
-    .sort({ kickoffAt: 1 }).limit(8).toArray();
+    .sort({ kickoffAt: 1 }).limit(80).toArray();
   const teamCache = db.collection<any>("sportsApiTeamHistory");
+  // Complete pregame summaries for eligible fixtures before spending scarce quota on detailed team history.
+  for (const phase of ["pregame", "detail"] as const) {
   for (const match of matches) {
+    if (exhausted || attempts >= 18) break;
     if (!validMatch(match)) continue;
     const matchId = String(match.providerMatchId);
     const kickoff = new Date(match.kickoffAt);
@@ -148,7 +156,7 @@ export async function syncSportsApiProviderHistory(db: Db, now = new Date()) {
     let duel = old?.duel;
     let touched = false;
 
-    if (beforeKickoff && !old?.form?.home?.results?.length &&
+    if (phase === "pregame" && beforeKickoff && !old?.form?.home?.results?.length &&
       retryAllowed(attemptsRecorded?.providerHistoryAttempts?.pregameFormAt, 12)) {
       const prior = attempts;
       const response = await request("/api/match/" + matchId + "/pregame-form");
@@ -164,7 +172,7 @@ export async function syncSportsApiProviderHistory(db: Db, now = new Date()) {
         touched = true;
       }
     }
-    if (beforeKickoff && !duel &&
+    if (phase === "pregame" && beforeKickoff && !duel &&
       retryAllowed(attemptsRecorded?.providerHistoryAttempts?.duelAt, 12)) {
       const prior = attempts;
       const response = await request("/api/match/" + matchId + "/h2h");
@@ -177,7 +185,7 @@ export async function syncSportsApiProviderHistory(db: Db, now = new Date()) {
     // Save the scarce provider budget for pregame form and H2H across all
     // eligible fixtures first. Detailed last-five scorecards can be filled
     // on subsequent cycles or once the fixture has started.
-    if (!beforeKickoff || (old?.duel && old?.form?.home?.results?.length)) {
+    if (phase === "detail" && (!beforeKickoff || (old?.duel && old?.form?.home?.results?.length))) {
     // Each team's historical results are cached once and reused across fixtures.
     for (const side of ["home", "away"] as const) {
       const teamId = Number(match[side + "Team"].id);
@@ -213,6 +221,7 @@ export async function syncSportsApiProviderHistory(db: Db, now = new Date()) {
       }, { upsert: true });
       updated++;
     }
+  }
   }
   return { enabled: true, attempts, updated };
 }

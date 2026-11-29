@@ -174,12 +174,14 @@ export class SportsApiWebSocketManager {
  * Long-lived WebSocket connections are multiplied across serverless
  * instances and can exhaust the MongoDB connection/pool budget.
  */
+let ingestionLeaseDeadline = 0;
+export function setLiveIngestionLeaseDeadline(deadline: number): void { ingestionLeaseDeadline = deadline; }
 export function isSportsApiRealtimeEnabled(): boolean {
   if (env.SPORTSAPI_WS_ENABLED === false) return false;
   // Only the dedicated ingestion worker may own an upstream connection.
   // Application/serverless/browser requests are always cache-only.
   if (process.env.NODE_ENV === "test") return true;
-  return process.env.LOWBLOCK_LIVE_INGESTION_WORKER === "true";
+  return process.env.LOWBLOCK_LIVE_INGESTION_WORKER === "true" && Date.now() < ingestionLeaseDeadline && process.env.VERCEL !== "1" && process.env.NEXT_PUBLIC_LOWBLOCK_PREVIEW !== "true";
 }
 
 // Global singleton for server/client contexts

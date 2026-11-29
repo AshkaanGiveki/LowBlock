@@ -34,7 +34,7 @@ let bytes = 0;
 let cursor = 0;
 let etag = null;
 
-const first = await fetch(target, { signal: AbortSignal.timeout(15_000), cache: "no-store" });
+const first = await fetch(target, { redirect: "error", signal: AbortSignal.timeout(15_000), cache: "no-store" });
 if (!first.ok) throw new Error(`Staging preflight returned ${first.status}`);
 const firstBody = await first.json();
 if (!firstBody.match?.providerMatchId || !firstBody.availability) {
@@ -49,7 +49,7 @@ async function viewer() {
     const start = performance.now();
     try {
       const response = await fetch(target, {
-        signal: AbortSignal.timeout(15_000),
+        redirect: "error", signal: AbortSignal.timeout(15_000),
         cache: "no-store",
         headers: etag ? { "If-None-Match": etag } : {},
       });
@@ -85,7 +85,7 @@ const summary = {
   p95Ms: percentile(0.95),
   p99Ms: percentile(0.99),
   transferredBytes: bytes,
-  providerCallsFromBrowser: 0,
+  providerCallsMeasured: false,
 };
 console.log(JSON.stringify(summary, null, 2));
 const maxP95Ms = Number(process.env.INTELLIGENCE_MAX_P95_MS || 0);

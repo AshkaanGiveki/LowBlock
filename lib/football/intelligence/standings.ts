@@ -1,3 +1,4 @@
+import { WOMENS_FIXTURE_MONGO_EXCLUSIONS } from "@/lib/football/fixtureEligibility";
 import type { Db } from "mongodb";
 import { COMPETITION_MAPPINGS } from "@/lib/football/competitionMapping";
 import { fetchSportsApi } from "@/lib/football/sportsapi/rest";
@@ -66,13 +67,14 @@ export function parseProviderStandings(response: unknown): VerifiedStandingRow[]
  * This stays disabled until the account's actual response is validated.
  */
 export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
-  if (process.env.SPORTSAPI_STANDINGS_SYNC_ENABLED !== "true") {
+  if (process.env.SPORTSAPI_STANDINGS_SYNC_ENABLED !== "true" || process.env.NEXT_PUBLIC_LOWBLOCK_PREVIEW === "true" || !process.env.SPORTSAPI_API_KEY) {
     return { enabled: false, requests: 0, updated: 0 };
   }
   const today = now.toISOString().slice(0, 10);
   const upcoming = await db.collection<any>("matches").find(
     {
       provider: "sportsapi",
+      duplicateOf: { $exists: false }, rawApiResponse: { $exists: true }, $nor: [{ leagueCode: "TR_SC", "rawApiResponse.league.id": 207 }, ...WOMENS_FIXTURE_MONGO_EXCLUSIONS],
       kickoffAt: { $gte: new Date(now.getTime() - 6 * 60 * 60_000), $lte: new Date(now.getTime() + 24 * 60 * 60_000) },
     },
     { projection: { leagueCode: 1, seasonStartYear: 1 } },
