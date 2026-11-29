@@ -14,6 +14,10 @@ async function cycle() {
   }
   cycleInProgress = true;
   try {
+    if (!once && process.env.LOWBLOCK_LIVE_INGESTION_WORKER === "true") {
+      const { flushFinishedMatchScoring } = await import("../lib/football/sportsapi/scoringBatch");
+      await flushFinishedMatchScoring();
+    }
     const result = await runWorkerCycle();
     console.log(JSON.stringify({ worker: "lowblock", at: new Date().toISOString(), ...result }));
   } catch (error) {

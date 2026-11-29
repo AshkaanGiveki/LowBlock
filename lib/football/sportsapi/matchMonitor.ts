@@ -728,7 +728,7 @@ class MatchMonitorService {
   private lastDbSync = new Map<string, number>();
   private persistInFlight = new Map<string, Promise<void>>();
   private persistTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  private scoredFinishedMatches = new Set<string>();
+  private scoredFinishedMatches = new Map<string, string>();
 
   private scheduleTrailingPersist(matchId: string, snapshot: LiveMatchSnapshot, delayMs: number) {
     if (this.persistTimers.has(matchId)) return;
@@ -835,10 +835,13 @@ class MatchMonitorService {
       });
 
       // 3. Trigger score engine if match is newly finished
-      if (snapshot.score.status === "FINISHED" && !this.scoredFinishedMatches.has(matchId)) {
-        this.scoredFinishedMatches.add(matchId);
-        const { queueFinishedMatchScoring } = await import("./scoringBatch");
-        queueFinishedMatchScoring();
+      if (snapshot.score.status === "FINISHED" && snapshot.score.home != null && snapshot.score.away != null) {
+        const fingerprint = JSON.stringify([snapshot.score.home, snapshot.score.away, snapshot.score.penalties ?? null]);
+        if (this.scoredFinishedMatches.get(matchId) !== fingerprint) {
+          const { queueFinishedMatchScoring } = await import("./scoringBatch");
+          await queueFinishedMatchScoring(matchId);
+          this.scoredFinishedMatches.set(matchId, fingerprint);
+        }
       }
     } catch (err) {
       console.error("[MatchMonitor] Failed to persist state to MongoDB:", err);

@@ -774,16 +774,20 @@ export async function runLeaderboardEngine(
     recentOnly?: boolean;
     batchIndex?: number;
     batchSize?: number;
+    matchIds?: string[];
   } = {},
 ) {
-  if (!options.recentOnly) return runScoreEngine({ rebuildLeaderboards: true });
+  const targeted = Array.isArray(options.matchIds);
+  if (!options.recentOnly && !targeted) return runScoreEngine({ rebuildLeaderboards: true });
 
   const db = await getDb();
   // Recovery is for newly finished fixtures, not every old fixture touched by
   // the weekly discovery refresh. Limiting by kickoff date keeps the cron
   // bounded and prevents a historical re-sync from creating dozens of jobs.
   const since = new Date(Date.now() - 3 * 86_400_000);
-  const recentMatches = await db
+  const recentMatches = targeted
+    ? [...new Set(options.matchIds!.map(String).filter(Boolean))].map(providerMatchId => ({ providerMatchId }))
+    : await db
     .collection<any>("matches")
     .find(
       {
@@ -795,8 +799,8 @@ export async function runLeaderboardEngine(
     .sort({ kickoffAt: 1, providerMatchId: 1 })
     .limit(5000)
     .toArray();
-  const batchSize = Math.max(1, options.batchSize ?? 5);
-  const batchIndex = Math.max(0, options.batchIndex ?? 0);
+  const batchSize = targeted ? Math.max(1, recentMatches.length) : Math.max(1, options.batchSize ?? 5);
+  const batchIndex = targeted ? 0 : Math.max(0, options.batchIndex ?? 0);
   const batch = recentMatches.slice(
     batchIndex * batchSize,
     (batchIndex + 1) * batchSize,
@@ -816,7 +820,7 @@ export async function runLeaderboardEngine(
   const auditCollection = db.collection<any>("leaderboardAuditState");
   // The worker can process many batches per sync job. Audit older fixtures
   // once per sync cycle, never once per small recent-results batch.
-  const auditState = batchIndex === 0
+  const auditState = !targeted && batchIndex === 0
     ? await auditCollection.findOne({ _id: "historical" })
     : null;
   const auditFilter: any = {
@@ -838,7 +842,7 @@ export async function runLeaderboardEngine(
       .sort({ kickoffAt: 1, providerMatchId: 1 })
       .limit(auditSize)
       .toArray();
-  let auditMatches = batchIndex === 0 ? await auditQuery(auditFilter) : [];
+  let auditMatches = !targeted && batchIndex === 0 ? await auditQuery(auditFilter) : [];
   if (!auditMatches.length && auditState?.cursorKickoffAt)
     auditMatches = await auditQuery({
       provider: { $in: ["football-api", "sportsapi"] },
@@ -917,7 +921,7 @@ export async function runLeaderboardEngine(
     fullPublicationRequired,
     roundWinners,
     awards,
-    recoveryMode: "recent-three-days",
+    recoveryMode: targeted ? "targeted-live-final" : "recent-three-days",
     batchIndex,
     batchSize,
     totalBatches: Math.ceil(recentMatches.length / batchSize),

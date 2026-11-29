@@ -1,4 +1,5 @@
 import { getDb } from "@/lib/db/mongo";
+import { randomUUID } from "node:crypto";
 
 // Coalesce finished fixtures into one idempotent scoring pass. A Mongo lease
 // serializes workers, and a trailing request is never discarded while a pass
@@ -19,7 +20,14 @@ function schedule(delayMs: number): void {
   timer.unref?.();
 }
 
-export function queueFinishedMatchScoring(): void {
+export async function queueFinishedMatchScoring(matchId: string): Promise<void> {
+  if (!matchId) return;
+  const db = await getDb();
+  await db.collection<any>("liveFinishedScoringQueue").updateOne(
+    { _id: matchId },
+    { $set: { matchId, revision: randomUUID(), updatedAt: new Date() } },
+    { upsert: true },
+  );
   if (running) {
     requestedDuringRun = true;
     return;
@@ -75,8 +83,15 @@ export async function flushFinishedMatchScoring(): Promise<void> {
     }, RENEW_MS);
     renewal.unref?.();
 
-    const { runScoreEngine } = await import("@/lib/scoring/scoreEngine");
-    await runScoreEngine({ rebuildLeaderboards: true });
+    const queue = db.collection<any>("liveFinishedScoringQueue");
+    const batch = await queue.find({}).sort({ updatedAt: 1 }).limit(100).toArray();
+    if (!batch.length) return;
+    const { runLeaderboardEngine } = await import("@/lib/scoring/scoreEngine");
+    await runLeaderboardEngine({ recentOnly: true, matchIds: batch.map(item => String(item.matchId)) });
+    // Remove only the revisions actually scored. A corrected final result
+    // arriving during publication must remain queued for another pass.
+    await queue.deleteMany({ $or: batch.map(item => ({ _id: item._id, revision: item.revision })) });
+    if (batch.length === 100) requestedDuringRun = true;
   } catch (error) {
     console.error("[LowBlock] Batched finished-match scoring failed:", error);
     shouldRetry = true;

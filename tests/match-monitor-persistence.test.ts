@@ -56,5 +56,6 @@ describe("WebSocket snapshot persistence", () => {
       home: 2, away: 1, status: "FINISHED",
     });
     expect(mockScoring).toHaveBeenCalledTimes(1);
+    expect(mockScoring).toHaveBeenCalledWith(id);
   });
 });
