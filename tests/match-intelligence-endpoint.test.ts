@@ -82,4 +82,35 @@ describe("quota-free Match Intelligence reader", () => {
     expect(payload.live).toBeNull();
     expect(payload.historical).toBeNull();
   });
+  it("uses the explicitly requested provider in the canonical fixture lookup", async () => {
+    const findOne = vi.fn().mockResolvedValue(match);
+    mockGetDb.mockResolvedValue({
+      collection: (name: string) => ({
+        findOne,
+        find: () => ({ limit: () => ({ toArray: async () => [] }) }),
+      }),
+    });
+    const response = await GET(new Request("http://localhost/api/matches/777/intelligence?provider=sportsapi"), params);
+    expect(response.status).toBe(200);
+    expect(findOne.mock.calls[0][0]).toMatchObject({ provider: "sportsapi", providerMatchId: "777" });
+  });
+
+  it("rejects unrecognized providers before reading the database", async () => {
+    const response = await GET(new Request("http://localhost/api/matches/777/intelligence?provider=other"), params);
+    expect(response.status).toBe(400);
+    expect(mockGetDb).not.toHaveBeenCalled();
+  });
+
+  it("does not allow a stale live cache to override a canonical final result", async () => {
+    mockGetDb.mockResolvedValue({
+      collection: (name: string) => ({
+        findOne: async () => name === "matches" ? { ...match, status: "FINISHED", homeGoals: 3, awayGoals: 2 } : null,
+        find: () => ({ limit: () => ({ toArray: async () => [] }) }),
+      }),
+    });
+    const response = await GET(request(), params);
+    const payload = await response.json();
+    expect(payload.live.score).toMatchObject({ home: 3, away: 2, status: "FINISHED" });
+  });
+
 });

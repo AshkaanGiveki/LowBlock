@@ -192,6 +192,8 @@ export async function ensureIndexes() {
     db.collection("matches").createIndex({ provider: 1, status: 1, "homeTeam.id": 1, kickoffAt: -1 }, { name: "intelligence_home_history" }),
     db.collection("matches").createIndex({ provider: 1, status: 1, "awayTeam.id": 1, kickoffAt: -1 }, { name: "intelligence_away_history" }),
     db.collection("matches").createIndex({ provider: 1, kickoffAt: 1 }, { name: "intelligence_window" }),
+    db.collection("liveFinishedScoringQueue").createIndex({ updatedAt: 1 }),
+    db.collection("footballIntelligenceRefreshRuns").createIndex({ createdAt: 1 }, { expireAfterSeconds: 7 * 86400 }),
     db
       .collection("predictionLockSnapshots")
       .createIndex({ predictionId: 1 }, { unique: true }),

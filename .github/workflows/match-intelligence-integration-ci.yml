@@ -1,0 +1,96 @@
+name: Match Intelligence integration CI
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'components/**'
+      - 'lib/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/match-intelligence-integration-ci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1}).ok'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      MONGODB_URI: mongodb://127.0.0.1:27017/lowblock_intelligence_ci
+      SESSION_SECRET: synthetic-ci-session-secret
+      GUEST_PREDICTION_SIGNING_SECRET: synthetic-ci-prediction-secret
+      NEXT_PUBLIC_APP_URL: https://lowblock-preview.example.test
+      NEXT_PUBLIC_LOWBLOCK_PREVIEW: "true"
+      MATCH_INTELLIGENCE_ROLLOUT_PERCENT: "0"
+      MATCH_INTELLIGENCE_WORKER_ENABLED: "false"
+      FOOTBALL_DATA_PROVIDER: sportsapi
+      SPORTSAPI_API_KEY: ""
+      SPORTSAPI_BASE_URL: http://127.0.0.1:9
+      SPORTSAPI_WS_URL: ws://127.0.0.1:9
+      SPORTSAPI_WS_ENABLED: "false"
+      SPORTSAPI_DAILY_REQUEST_BUDGET: "1"
+      SPORTSAPI_HISTORY_SYNC_ENABLED: "false"
+      SPORTSAPI_STANDINGS_SYNC_ENABLED: "false"
+      FOOTBALL_API_KEY: ""
+      FOOTBALL_API_BASE_URL: http://127.0.0.1:9
+      H2H_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: TypeScript validation
+        run: pnpm lint
+      - name: All unit and regression tests (mocked realtime)
+        env:
+          SPORTSAPI_WS_ENABLED: "true"
+          NEXT_PUBLIC_LOWBLOCK_PREVIEW: "false"
+        run: pnpm test
+      - name: Seed isolated synthetic football snapshots
+        run: pnpm exec tsx scripts/seed-intelligence-ci.ts
+      - name: Production build with no provider credentials
+        run: pnpm build
+      - name: Cached API, page smoke and isolated load validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm start --port 3100 > /tmp/lowblock-intelligence-ci.log 2>&1 &
+          app_pid=$!
+          trap 'kill "$app_pid" 2>/dev/null || true; tail -n 100 /tmp/lowblock-intelligence-ci.log' EXIT
+          url=http://127.0.0.1:3100/api/matches/9876543210/intelligence
+          for i in $(seq 1 45); do
+            if curl -fsS --max-time 5 -D /tmp/intel.headers "$url" -o /tmp/intel.json; then break; fi
+            sleep 2
+          done
+          test -s /tmp/intel.json
+          jq -e '.match.providerMatchId == "9876543210" and .availability.live and .availability.incidents and .availability.stats and .availability.lineups and .availability.form and (.availability.standings | not)' /tmp/intel.json
+          etag=$(awk 'tolower($1)=="etag:" {print $2; exit}' /tmp/intel.headers | tr -d '\r\n')
+          test -n "$etag"
+          code=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -H "If-None-Match: $etag" "$url")
+          test "$code" = 304
+          curl -fsS --max-time 30 http://127.0.0.1:3100/matches/9876543210 -o /tmp/match.html
+          grep -q 'MATCH INTELLIGENCE' /tmp/match.html
+          curl -fsS --max-time 30 http://127.0.0.1:3100/matches -o /tmp/matches.html
+          INTELLIGENCE_MAX_P95_MS=4000 pnpm test:intelligence:load "$url" 50 200
+          INTELLIGENCE_MAX_P95_MS=4000 pnpm test:intelligence:load "$url" 100 500
+      - name: Verify that the isolated smoke/load run made no SportsAPI REST attempts
+        run: |
+          pnpm exec tsx -e 'import { MongoClient } from "mongodb"; (async()=>{const c=new MongoClient(process.env.MONGODB_URI!); await c.connect(); try {const d=c.db();const count=await d.collection("sportsApiRequests").countDocuments();const reservations=await d.collection("sportsApiQuotaReservations").countDocuments({used:{$gt:0}});if(count||reservations) throw new Error("Unexpected provider attempts during CI");console.log("Zero provider REST attempts in the isolated database");}finally{await c.close()}})().catch(e=>{console.error(e);process.exit(1)})'

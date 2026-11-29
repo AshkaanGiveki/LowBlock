@@ -121,6 +121,7 @@ export async function syncSportsApiProviderHistory(db: Db, now = new Date()) {
     if (!(await reserve())) return null;
     attempts++;
     const result = await fetchSportsApi<any>(path);
+    if (result.error?.code === 429 || result.error?.code === 503) exhausted = true;
     return result.success === false || result.error ? null : result;
   };
   const matches = await db.collection<any>("matches").find({

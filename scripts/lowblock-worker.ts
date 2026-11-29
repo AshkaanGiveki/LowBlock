@@ -48,11 +48,20 @@ async function main() {
   const refreshIntelligence = async () => {
     if (intelligenceRefreshRunning || process.env.MATCH_INTELLIGENCE_WORKER_ENABLED !== "true") return;
     intelligenceRefreshRunning = true;
+    let runKey: string | null = null;
+    let runDb: Awaited<ReturnType<typeof import("../lib/db/mongo").getDb>> | null = null;
     try {
       const { getDb } = await import("../lib/db/mongo");
       const { refreshLocalMatchIntelligence } = await import("../lib/football/intelligence/history");
       const { syncVerifiedSportsApiStandings } = await import("../lib/football/intelligence/standings");
       const db = await getDb();
+      const now = new Date();
+      const key = now.toISOString().slice(0, 13);
+      // A restart or second worker cannot duplicate the same hourly refresh.
+      const claimed = await db.collection<any>("footballIntelligenceRefreshRuns").updateOne({ _id: key }, { $setOnInsert: { createdAt: now, status: "RUNNING" } }, { upsert: true });
+      if (!claimed.upsertedCount) return;
+      runKey = key;
+      runDb = db;
       const officialTables = await syncVerifiedSportsApiStandings(db);
       const results = await refreshLocalMatchIntelligence(db);
       // Provider-first history is optional and strictly bounded to 18 extra
@@ -63,18 +72,21 @@ async function main() {
       console.info(JSON.stringify({ type: "lowblock.intelligence.provider_history", ...providerHistory }));
       console.info(JSON.stringify({ type: "lowblock.intelligence.official_standings", ...officialTables }));
       console.info(JSON.stringify({ type: "lowblock.intelligence.refreshed", ...results }));
+      await db.collection<any>("footballIntelligenceRefreshRuns").updateOne({ _id: key }, { $set: { status: "DONE", finishedAt: new Date() } });
     } catch (error) {
       console.error("lowblock_intelligence_refresh_failed", error);
+      if (runDb && runKey) await runDb.collection<any>("footballIntelligenceRefreshRuns").updateOne({ _id: runKey }, { $set: { status: "FAILED", finishedAt: new Date() } }).catch(() => undefined);
     }
     finally { intelligenceRefreshRunning = false; }
   };
+  // The core football cycle gets first priority on provider quota.
+  await cycle();
   if (!once) {
     await refreshIntelligence();
     // Every hour; historic snapshots remain in MongoDB between worker cycles.
     const historicalTimer = setInterval(refreshIntelligence, 60 * 60_000);
     historicalTimer.unref?.();
   }
-  await cycle();
   if (once) return;
   const timer = setInterval(cycle, intervalMs);
   // Keep the worker process alive across the overnight schedule window.

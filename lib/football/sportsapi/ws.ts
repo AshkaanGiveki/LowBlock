@@ -66,6 +66,7 @@ export class SportsApiWebSocketManager {
       this.ws = new WebSocket(url);
 
       this.ws.onopen = () => {
+        if (!isSportsApiRealtimeEnabled()) { this.disconnect(); return; }
         this.isConnecting = false;
         this.reconnectAttempts = 0;
 
@@ -142,8 +143,8 @@ export class SportsApiWebSocketManager {
       this.ws.onmessage = null;
       this.ws.onclose = null;
       this.ws.onerror = null;
-      if (this.ws.readyState === 1) {
-        this.ws.close();
+      if (this.ws.readyState === 0 || this.ws.readyState === 1) {
+        try { this.ws.close(); } catch { /* socket already closing */ }
       }
       this.ws = null;
     }
