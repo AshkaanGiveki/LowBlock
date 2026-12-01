@@ -17,7 +17,6 @@ import {
   UserRound,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { Brand } from "@/components/Brand";
 import { useLanguage } from "@/components/LanguageProvider";
 import { UserAvatar } from "@/components/UserAvatar";
 
@@ -64,7 +63,7 @@ export function DesktopNavigation({ h2hEnabled }: { h2hEnabled: boolean }) {
     >
       <div className="desktop-rail-inner">
         <Link href="/" className="desktop-rail-brand">
-          <Brand variant="mark" className="h-11 w-11" />
+          <Image src="/lowblock.png" alt="" width={44} height={44} className="h-11 w-11 object-contain" />
           <span>
             <b>LowBlock</b>
             <small>{t("رقابت فوتبالی شما", "Football competition")}</small>

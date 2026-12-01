@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   BarChart3,
+  Activity,
   CalendarDays,
   Check,
   ChevronDown,
@@ -28,6 +29,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { useLanguage } from "@/components/LanguageProvider";
+import { MatchIntelligence } from "@/components/MatchIntelligence";
 import { UserAvatar } from "@/components/UserAvatar";
 import { formatNumber } from "@/lib/text";
 import { teamName } from "@/lib/football/team-names";
@@ -48,7 +50,7 @@ function cn(...inputs: (string | undefined | null | false)[]) {
   return twMerge(clsx(inputs));
 }
 
-type TabType = "lineups" | "stats" | "timeline" | "replay" | "predictions";
+type TabType = "intelligence" | "lineups" | "stats" | "timeline" | "replay" | "predictions";
 
 type AnalyticsData = {
   match: any;
@@ -60,6 +62,7 @@ type AnalyticsData = {
   distribution: Array<{ score: string; count: number }>;
   users: Array<any>;
   predictionsLoaded?: boolean;
+  intelligenceEnabled?: boolean;
 };
 
 export function MatchAnalytics({
@@ -81,7 +84,10 @@ export function MatchAnalytics({
   const [predictionsLoading, setPredictionsLoading] = useState(false);
   const drawerRef = useRef<HTMLElement | null>(null);
 
-  const query = clubId ? `?clubId=${encodeURIComponent(clubId)}` : "";
+  const queryParams = new URLSearchParams();
+  if (clubId) queryParams.set("clubId", clubId);
+  if (initialMatch?.provider) queryParams.set("provider", initialMatch.provider);
+  const query = queryParams.size ? "?" + queryParams.toString() : "";
   const loadPredictions = () => {
     if (!data || data.predictionsLoaded || predictionsLoading) return;
     setPredictionsLoading(true);
@@ -128,6 +134,7 @@ export function MatchAnalytics({
       .then((next) => {
         if (!cancelled && next) {
           setData(next);
+          setTab(next.intelligenceEnabled ? "intelligence" : "predictions");
         }
       })
       .catch(() => undefined);
@@ -136,57 +143,67 @@ export function MatchAnalytics({
     };
   }, [matchId, query]);
 
+  // Legacy SSE streams were opening serverless connections per viewer.
+  // Read the shared worker snapshots instead. The new intelligence tab has
+  // its own visibility-aware polling, so avoid duplicating its requests.
   useEffect(() => {
+    if (tab === "intelligence" || !data?.match) return;
     const status = String(data?.match?.status || initialMatch?.status || "");
-    const shouldStream =
-      Boolean(status) &&
-      !["FINISHED", "CANCELLED", "POSTPONED", "VOID"].includes(status);
-    if (!shouldStream) return;
-
-    let eventSource: EventSource | null = null;
-    try {
-      eventSource = new EventSource(`/api/matches/${matchId}/live?stream=true`);
-
-      eventSource.onopen = () => setIsLiveConnected(true);
-
-      const applySnapshot = (snapshot: LiveMatchSnapshot) => {
-        setData((prev) => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            match: {
-              ...prev.match,
-              homeGoals: snapshot.score.home ?? prev.match.homeGoals,
-              awayGoals: snapshot.score.away ?? prev.match.awayGoals,
-              status: snapshot.score.status ?? prev.match.status,
-              elapsed: snapshot.score.elapsed ?? prev.match.elapsed,
-            },
-            liveDetails: snapshot,
-          };
+    if (["FINISHED", "FT", "AET", "CANCELLED", "POSTPONED", "VOID"].includes(status)) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let etag: string | null = null;
+    let refreshing = false;
+    const refresh = async () => {
+      if (!active || refreshing || document.visibilityState === "hidden") return;
+      refreshing = true;
+      try {
+        const response = await fetch("/api/matches/" + encodeURIComponent(matchId) + "/live" + (data?.match?.provider ? "?provider=" + encodeURIComponent(data.match.provider) : ""), {
+          cache: "no-store",
+          headers: etag ? { "If-None-Match": etag } : {},
         });
-        setIsLiveConnected(true);
-      };
-
-      eventSource.addEventListener("snapshot", (e) => {
-        try {
-          applySnapshot(JSON.parse(e.data));
-        } catch {}
-      });
-
-      eventSource.addEventListener("update", (e) => {
-        try {
-          applySnapshot(JSON.parse(e.data));
-        } catch {}
-      });
-
-      eventSource.onerror = () => setIsLiveConnected(false);
-    } catch {}
-
+        if (active && response.ok && response.status !== 304) {
+          const payload = await response.json();
+          etag = response.headers.get("etag");
+          const snapshot = payload;
+          if (snapshot) {
+            const nextScore = snapshot.score || {};
+            setData((previous) => previous ? ({
+              ...previous,
+              match: {
+                ...previous.match,
+                homeGoals: nextScore.home ?? previous.match.homeGoals,
+                awayGoals: nextScore.away ?? previous.match.awayGoals,
+                status: nextScore.status ?? previous.match.status,
+                elapsed: nextScore.elapsed ?? previous.match.elapsed,
+              },
+              liveDetails: { ...snapshot, matchId, lastUpdateAt: snapshot.lastUpdateAt ?? 0 },
+            }) : previous);
+            setIsLiveConnected(["LIVE", "IN_PLAY", "PAUSED"].includes(String(nextScore.status)));
+          }
+        }
+      } catch {
+        if (active) setIsLiveConnected(false);
+      } finally {
+        refreshing = false;
+        if (active && document.visibilityState === "visible") {
+          timer = setTimeout(refresh, 30_000 + Math.floor(Math.random() * 5000));
+        }
+      }
+    };
+    const visibility = () => {
+      if (timer) clearTimeout(timer);
+      if (document.visibilityState === "visible") void refresh();
+    };
+    void refresh();
+    document.addEventListener("visibilitychange", visibility);
     return () => {
-      if (eventSource) eventSource.close();
+      active = false;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visibility);
       setIsLiveConnected(false);
     };
-  }, [data?.match?.status, initialMatch?.status, matchId]);
+  }, [tab, data?.match?.status, initialMatch?.status, matchId, data?.match?.provider]);
 
   const close = () => {
     setVisible(false);
@@ -270,6 +287,12 @@ export function MatchAnalytics({
 
                   {/* 4-Tab Navigation */}
                   <div className="mt-6 flex rounded-2xl border border-[#1a382d] bg-[#07100c] p-1 shadow-[inset_0_1px_2px_rgba(255,255,255,.02)] overflow-x-auto no-scrollbar">
+                    {data?.intelligenceEnabled && <TabButton
+                      active={tab === "intelligence"}
+                      onClick={() => selectTab("intelligence")}
+                      icon={<Activity size={18} strokeWidth={2.2} />}
+                      label={t("اطلاعات", "Match intel")}
+                    />}
                     <TabButton
                       active={tab === "lineups"}
                       onClick={() => selectTab("lineups")}
@@ -314,6 +337,9 @@ export function MatchAnalytics({
                       </div>
                     ) : (
                       <>
+                        {tab === "intelligence" && data.intelligenceEnabled && (
+                          <MatchIntelligence matchId={matchId} initialMatch={match} />
+                        )}
                         {tab === "lineups" && (
                           <PitchLineup
                             lineups={lineups}

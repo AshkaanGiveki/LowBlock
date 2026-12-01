@@ -1,5 +1,6 @@
-import { getSportsApiWsManager } from "./ws";
+import { getSportsApiWsManager, isSportsApiRealtimeEnabled } from "./ws";
 import { getDb } from "@/lib/db/mongo";
+import { writeCachedLiveMatch } from "@/lib/football/intelligence/liveCache";
 
 export type LiveMatchScore = {
   home: number | null;
@@ -170,6 +171,25 @@ function providerPeriodStart(event: any): number | null {
   return numeric > 1e11 ? numeric / 1000 : numeric;
 }
 
+// Use a supplied match minute or a provider period anchor plus a known phase.
+function providerElapsed(event: any): number | null {
+  for (const value of [event?.time?.minute, event?.time?.elapsed, event?.minute, event?.elapsed]) {
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 150) return Math.floor(value);
+  }
+  const description = String(event?.status?.description ?? event?.status ?? "").toUpperCase();
+  if (/HALF.?TIME/.test(description)) return 45;
+  const code = Number(event?.status?.code);
+  const offset = /2ND HALF|SECOND HALF/.test(description) || code === 7 ? 45
+    : /1ST HALF|FIRST HALF/.test(description) || code === 6 ? 0
+    : /EXTRA TIME.*2ND|2ND.*EXTRA TIME/.test(description) ? 105
+    : /EXTRA TIME.*1ST|1ST.*EXTRA TIME/.test(description) ? 90
+    : null;
+  const start = providerPeriodStart(event);
+  if (start == null || offset == null) return null;
+  const minutes = Math.floor((Date.now() / 1000 - start) / 60);
+  return minutes >= 0 && minutes <= 70 ? offset + minutes : null;
+}
+
 function personName(value: any): string | null {
   if (typeof value === "string" && value.trim()) return value.trim();
   if (!value || typeof value !== "object") return null;
@@ -217,17 +237,20 @@ function reconcileScoreFromIncidents(snapshot: LiveMatchSnapshot, incidents: Liv
     .map((incident) => String(incident.detail || "").toLowerCase());
   if (periodDetails.some((detail) => detail.includes("ft") || detail.includes("full time") || detail.includes("ended"))) {
     snapshot.score.status = "FINISHED";
-    snapshot.score.elapsed = 90;
+    const finalIncident = incidents.filter(incident => incident.type === "period" && /\bft\b|full time|ended/i.test(String(incident.detail ?? ""))).at(-1);
+    if (finalIncident && Number.isFinite(finalIncident.time) && finalIncident.time > 0) snapshot.score.elapsed = finalIncident.time;
   }
 }
 
 class MatchMonitorService {
   private snapshots = new Map<string, LiveMatchSnapshot>();
+  private confirmedStatus = new Set<string>();
   private listeners = new Map<string, Set<StateListener>>();
   private initialized = false;
 
   private ensureInitialized() {
     if (this.initialized) return;
+    if (!isSportsApiRealtimeEnabled()) return;
     this.initialized = true;
 
     const ws = getSportsApiWsManager();
@@ -236,6 +259,10 @@ class MatchMonitorService {
     ws.addListener((channel: string, payload: any) => {
       this.handleWsMessage(channel, payload);
     });
+  }
+
+  public startIngestion(): void {
+    this.ensureInitialized();
   }
 
   public getSnapshot(matchId: string): LiveMatchSnapshot {
@@ -258,9 +285,40 @@ class MatchMonitorService {
         lastUpdateAt: Date.now(),
       };
       this.snapshots.set(matchId, snapshot);
-      this.subscribeMatchChannels(matchId);
+      this.pruneOldSnapshots();
+      // The background worker alone manages bounded subscriptions.
+      // Receiving a global score event must not add subscriptions forever.
     }
     return snapshot;
+  }
+
+  /**
+   * The global worker is long-lived. Evict dormant cached snapshots rather
+   * than retaining every historical fixture and its raw WS payload forever.
+   * Never evict a subscribed match or a write waiting to be persisted.
+   */
+  private pruneOldSnapshots() {
+    if (this.snapshots.size <= 256) return;
+    const active = new Set(getSportsApiWsManager().getStatus().activeSubscriptions);
+    for (const [id] of this.snapshots) {
+      if (this.snapshots.size <= 192) break;
+      if (active.has(`match:${id}`) || this.listeners.has(id) ||
+          this.persistInFlight.has(id) || this.persistTimers.has(id)) continue;
+      this.snapshots.delete(id);
+      this.lastDbSync.delete(id);
+      this.scoredFinishedMatches.delete(id);
+      this.confirmedStatus.delete(id);
+    }
+  }
+
+  /** Bounded worker-health counters; no personal data or raw match payloads. */
+  public getMetrics() {
+    return {
+      trackedSnapshots: this.snapshots.size,
+      activeListeners: [...this.listeners.values()].reduce((total, set) => total + set.size, 0),
+      pendingWrites: this.persistTimers.size,
+      inFlightWrites: this.persistInFlight.size,
+    };
   }
 
   public updateFromSnapshot(snapshot: LiveMatchSnapshot): void {
@@ -294,7 +352,7 @@ class MatchMonitorService {
     const scoreBeforeLoad = JSON.stringify(snapshot.score);
     try {
       const db = await getDb();
-      const existing = await db.collection<any>("matchDetails").findOne({ matchId });
+      const existing = await db.collection<any>("matchDetails").findOne({ matchId, provider: "sportsapi" });
       if (existing) {
         if (existing.score) snapshot.score = { ...snapshot.score, ...existing.score };
         if (existing.incidents && existing.incidents.length > 0) {
@@ -332,12 +390,9 @@ class MatchMonitorService {
         }
         snapshot.score.elapsed ??= matchRecord.elapsed ?? null;
         if (snapshot.score.status === "LIVE") {
-          const periodStart = providerPeriodStart(matchRecord.rawApiResponse);
-          if (periodStart) {
-            const calculated = Math.floor(
-              (Date.now() / 1000 - periodStart) / 60,
-            );
-            snapshot.score.elapsed = Math.min(130, Math.max(1, calculated));
+          const elapsed = providerElapsed(matchRecord.rawApiResponse);
+          if (elapsed != null) {
+            snapshot.score.elapsed = elapsed;
           } else if (snapshot.score.elapsed === 1) {
             // A persisted fallback value of 1 is not trustworthy. Do not
             // show a false minute until the provider supplies a clock anchor.
@@ -381,16 +436,16 @@ class MatchMonitorService {
   }
 
   public subscribeMatchChannels(matchId: string) {
+    if (!isSportsApiRealtimeEnabled()) return;
     const ws = getSportsApiWsManager();
     ws.subscribeToChannel(`match:${matchId}`);
     ws.subscribeToChannel(`match:${matchId}:incidents`);
     ws.subscribeToChannel(`match:${matchId}:stats`);
     ws.subscribeToChannel(`match:${matchId}:lineups`);
-    ws.subscribeToChannel(`match:${matchId}:odds`);
   }
 
   public handleWsMessage(channel: string, payload: any) {
-    if (!payload) return;
+    if (!payload || !isSportsApiRealtimeEnabled()) return;
     const data = expandProviderDelta(payload?.data || payload);
     if (!data) return;
 
@@ -405,6 +460,7 @@ class MatchMonitorService {
     if (!matchMatch) return;
 
     const matchId = matchMatch[1];
+    if (process.env.NODE_ENV !== "test" && !getSportsApiWsManager().getStatus().activeSubscriptions.includes("match:" + matchId)) return;
     const subType = matchMatch[2]; // undefined (score/match), incidents, stats, lineups, odds
 
     const snapshot = this.getSnapshot(matchId);
@@ -416,11 +472,11 @@ class MatchMonitorService {
       // Main match update (score, status, time)
       const ev = data.event || data.match || data.data?.event || data.data?.match || data;
       if (ev.status) {
+        this.confirmedStatus.add(matchId);
         const type = String(ev.status.type || "").toLowerCase();
         const desc = String(ev.status.description || "").toUpperCase();
         if (type === "finished" || desc === "ENDED" || desc === "FT" || desc === "AET" || desc === "AFTER ET" || ev.status.code === 100) {
           snapshot.score.status = "FINISHED";
-          snapshot.score.elapsed = 90;
         } else if (type === "inprogress" || desc === "INPROGRESS" || desc === "1ST HALF" || desc === "2ND HALF" || desc === "HALFTIME") {
           snapshot.score.status = "LIVE";
         } else if (type === "notstarted" || desc === "NOT STARTED" || ev.status.code === 0) {
@@ -431,8 +487,8 @@ class MatchMonitorService {
         }
         snapshot.score.statusDescription = ev.status.description;
       }
-      if (ev.homeScore) {
-        snapshot.score.home = ev.homeScore.display ?? ev.homeScore.current ?? snapshot.score.home;
+      if (ev.homeScore !== undefined) {
+        snapshot.score.home = providerScoreValue(ev.homeScore, snapshot.score.home);
         snapshot.score.penalties = {
           home: providerPenaltyValue(ev.homeScore, snapshot.score.penalties?.home ?? null),
           away: providerPenaltyValue(ev.awayScore, snapshot.score.penalties?.away ?? null),
@@ -446,19 +502,11 @@ class MatchMonitorService {
           away: ev.awayScore?.period2 ?? snapshot.score.period2?.away ?? null,
         };
       }
-      if (ev.awayScore) {
-        snapshot.score.away = ev.awayScore.display ?? ev.awayScore.current ?? snapshot.score.away;
+      if (ev.awayScore !== undefined) {
+        snapshot.score.away = providerScoreValue(ev.awayScore, snapshot.score.away);
       }
-      if (snapshot.score.status === "FINISHED") {
-        snapshot.score.elapsed = 90;
-      } else if (snapshot.score.status === "SCHEDULED") {
-        snapshot.score.elapsed = null;
-      } else if (providerPeriodStart(ev)) {
-        const calc = Math.floor(
-          (Date.now() / 1000 - providerPeriodStart(ev)!) / 60,
-        );
-        snapshot.score.elapsed = Math.min(130, Math.max(1, calc));
-      }
+      if (snapshot.score.status === "SCHEDULED") snapshot.score.elapsed = null;
+      else snapshot.score.elapsed = providerElapsed(ev) ?? snapshot.score.elapsed;
     } else if (subType === "incidents") {
       const rawIncidents = data.incidents || data.data?.incidents || (Array.isArray(data) ? data : []);
       const parsed: LiveIncident[] = [];
@@ -600,26 +648,34 @@ class MatchMonitorService {
             ? data.updates
             : [data.event || data.data?.event || data];
 
+    // The global channel can carry fixtures outside LowBlock's tracked
+    // competitions. Persisting all of them creates unbounded Mongo writes,
+    // Redis calls and in-memory snapshots. Ingest only explicitly subscribed
+    // match IDs from the bounded active-match worker.
+    const trackedIds = new Set(
+      getSportsApiWsManager().getStatus().activeSubscriptions
+        .filter((channel) => /^match:\d+$/.test(channel))
+        .map((channel) => channel.slice("match:".length)),
+    );
     for (const item of list) {
       if (!item) continue;
       const ev = expandProviderDelta(item.event || item);
       const matchId = providerEventId(ev);
-      if (!matchId || matchId === "undefined") continue;
+      if (!matchId || !trackedIds.has(matchId)) continue;
 
-      const snapshot = this.snapshots.get(matchId);
-      if (snapshot || matchId) {
+      {
         const snap = this.getSnapshot(matchId);
         snap.rawProviderPayload ||= {};
         snap.rawProviderPayload.liveScores = item;
         snap.lastUpdateAt = Date.now();
 
         if (ev.status) {
+          this.confirmedStatus.add(matchId);
           const statusObject = typeof ev.status === "object" ? ev.status : { description: ev.status };
           const type = String(statusObject.type || "").toLowerCase();
           const desc = String(statusObject.description || "").toUpperCase();
           if (type === "finished" || desc === "ENDED" || desc === "FT" || desc === "AET" || desc === "AFTER ET" || ev.status.code === 100) {
             snap.score.status = "FINISHED";
-            snap.score.elapsed = 90;
           } else if (type === "inprogress" || desc === "INPROGRESS" || desc === "1ST HALF" || desc === "2ND HALF" || desc === "HALFTIME") {
             snap.score.status = "LIVE";
           } else if (type === "notstarted" || desc === "NOT STARTED" || ev.status.code === 0) {
@@ -649,18 +705,8 @@ class MatchMonitorService {
         if (ev.awayScore !== undefined) {
           snap.score.away = providerScoreValue(ev.awayScore, snap.score.away);
         }
-        if (snap.score.status === "FINISHED") {
-          snap.score.elapsed = 90;
-        } else if (snap.score.status === "SCHEDULED") {
-          snap.score.elapsed = null;
-        } else if (providerPeriodStart(ev)) {
-          const calc = Math.floor(
-            (Date.now() / 1000 - providerPeriodStart(ev)!) / 60,
-          );
-          snap.score.elapsed = Math.min(130, Math.max(1, calc));
-          } else if (snap.score.elapsed === null) {
-            snap.score.elapsed = 1;
-        }
+        if (snap.score.status === "SCHEDULED") snap.score.elapsed = null;
+        else snap.score.elapsed = providerElapsed(ev) ?? snap.score.elapsed;
 
         this.broadcast(matchId, snap);
         this.persistMatchState(matchId, snap);
@@ -683,18 +729,36 @@ class MatchMonitorService {
 
   private lastDbSync = new Map<string, number>();
   private persistInFlight = new Map<string, Promise<void>>();
-  private scoredFinishedMatches = new Set<string>();
+  private persistTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private scoredFinishedMatches = new Map<string, string>();
+
+  private scheduleTrailingPersist(matchId: string, snapshot: LiveMatchSnapshot, delayMs: number) {
+    if (this.persistTimers.has(matchId)) return;
+    const timer = setTimeout(() => {
+      this.persistTimers.delete(matchId);
+      // Read the latest mutable snapshot. Persisting the first delta would
+      // otherwise overwrite later score, lineup or final-whistle updates.
+      void this.persistMatchState(matchId, this.snapshots.get(matchId) ?? snapshot);
+    }, Math.max(1, delayMs));
+    timer.unref?.();
+    this.persistTimers.set(matchId, timer);
+  }
 
   private async persistMatchState(matchId: string, snapshot: LiveMatchSnapshot) {
+    // A second update arriving during an active write must eventually flush.
+    // A bare 5-second early return can permanently lose the final whistle
+    // when no further WebSocket message arrives.
+    if (this.persistInFlight.has(matchId)) {
+      this.scheduleTrailingPersist(matchId, snapshot, 1_000);
+      return;
+    }
     const now = Date.now();
     const last = this.lastDbSync.get(matchId) || 0;
-    if (now - last < 5_000) return; // Debounce 5s
+    if (now - last < 5_000) {
+      this.scheduleTrailingPersist(matchId, snapshot, 5_000 - (now - last));
+      return;
+    }
     this.lastDbSync.set(matchId, now);
-
-    // WebSocket deltas can arrive concurrently. Never let several Mongo
-    // persistence jobs for the same match pile up behind one another.
-    if (this.persistInFlight.has(matchId)) return;
-
     const persistJob = this.persistMatchStateInternal(matchId, snapshot).finally(() => {
       this.persistInFlight.delete(matchId);
     });
@@ -703,7 +767,7 @@ class MatchMonitorService {
   }
 
   private async persistMatchStateInternal(matchId: string, snapshot: LiveMatchSnapshot) {
-
+    if (!isSportsApiRealtimeEnabled()) return;
     try {
       const db = await getDb();
 
@@ -711,7 +775,9 @@ class MatchMonitorService {
       const updateFields: any = {
         updatedAt: new Date(),
       };
-      if (snapshot.score.status) updateFields.status = snapshot.score.status;
+      // A stats or lineup packet can arrive before the first score packet.
+      // Do not write the empty snapshot’s default scheduled status over a real fixture.
+      if (this.confirmedStatus.has(matchId) || snapshot.score.status === "FINISHED") updateFields.status = snapshot.score.status;
       if (snapshot.score.home !== null && snapshot.score.home !== undefined) {
         updateFields.homeGoals = snapshot.score.home;
       }
@@ -735,7 +801,7 @@ class MatchMonitorService {
       const detailsUpdate: any = {
         matchId,
         provider: "sportsapi",
-        score: snapshot.score,
+        ...(this.confirmedStatus.has(matchId) || snapshot.score.status === "FINISHED" || snapshot.score.home != null || snapshot.score.away != null ? { score: snapshot.score } : {}),
         rawProviderPayload: snapshot.rawProviderPayload || {},
         updatedAt: new Date(),
       };
@@ -756,7 +822,7 @@ class MatchMonitorService {
       }
 
       await db.collection("matchDetails").updateOne(
-        { matchId },
+        { matchId, provider: "sportsapi" },
         {
           $set: detailsUpdate,
           $setOnInsert: { createdAt: new Date() },
@@ -764,18 +830,30 @@ class MatchMonitorService {
         { upsert: true },
       );
 
+      // Redis holds the latest lightweight live state; Mongo remains durable.
+      await writeCachedLiveMatch(matchId, {
+        score: snapshot.score,
+        incidents: snapshot.incidents,
+        stats: snapshot.stats,
+        lineups: snapshot.lineups,
+      });
+
       // 3. Trigger score engine if match is newly finished
-      if (snapshot.score.status === "FINISHED" && !this.scoredFinishedMatches.has(matchId)) {
-        this.scoredFinishedMatches.add(matchId);
-        try {
-          const { runScoreEngine } = await import("@/lib/scoring/scoreEngine");
-          await runScoreEngine();
-        } catch (scoreErr) {
-          console.error("[MatchMonitor] Error running scoreEngine on match finish:", scoreErr);
+      if ((snapshot.score.status === "FINISHED" && snapshot.score.home != null && snapshot.score.away != null) || (this.confirmedStatus.has(matchId) && this.scoredFinishedMatches.has(matchId) && snapshot.score.status !== "FINISHED")) {
+        const fingerprint = JSON.stringify([snapshot.score.status, snapshot.score.home, snapshot.score.away, snapshot.score.penalties ?? null]);
+        if (this.scoredFinishedMatches.get(matchId) !== fingerprint) {
+          const { queueFinishedMatchScoring } = await import("./scoringBatch");
+          await queueFinishedMatchScoring(matchId);
+          this.scoredFinishedMatches.set(matchId, fingerprint);
         }
       }
     } catch (err) {
       console.error("[MatchMonitor] Failed to persist state to MongoDB:", err);
+      // Preserve live updates through transient Mongo outages. Never retry
+      // from unit tests or browser processes, only the ingestion worker.
+      if (process.env.LOWBLOCK_LIVE_INGESTION_WORKER === "true") {
+        this.scheduleTrailingPersist(matchId, snapshot, 30_000);
+      }
     }
   }
 }

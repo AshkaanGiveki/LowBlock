@@ -5,6 +5,8 @@ import { PredictionCard } from "@/components/PredictionCard";
 import { TeamCrest } from "@/components/TeamCrest";
 import { teamName } from "@/lib/football/team-names";
 import { formatNumber } from "@/lib/text";
+import { LocalDate, LocalTime } from "@/components/LocalDateTime";
+import { MatchIntelligence } from "@/components/MatchIntelligence";
 import {
   ArrowRight,
   BarChart3,
@@ -26,18 +28,16 @@ type Props = {
   relatedMatches: any[];
   isLive: boolean;
   isFinished: boolean;
+  showIntelligence?: boolean;
 };
 
-export function MatchPageExperience({ match, initial, leagueName, leagueFaName, relatedMatches, isLive, isFinished }: Props) {
+export function MatchPageExperience({ match, initial, leagueName, leagueFaName, relatedMatches, isLive, isFinished, showIntelligence = false }: Props) {
   const { language, t } = useLanguage();
   const fa = language === "fa";
   const displayLeagueName = fa ? leagueFaName : leagueName;
   const home = teamName(language, match.homeTeam.id, match.homeTeam.name, undefined, match.homeTeam.faName);
   const away = teamName(language, match.awayTeam.id, match.awayTeam.name, undefined, match.awayTeam.faName);
   const hasScore = match.homeGoals != null && match.awayGoals != null;
-  const kickoffLabel = new Intl.DateTimeFormat(fa ? "fa-IR" : "en-GB", {
-    weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
-  }).format(new Date(match.kickoffAt));
 
   return (
     <main lang={language} dir={fa ? "rtl" : "ltr"} className="relative min-h-screen overflow-hidden px-4 pb-28 pt-24 md:px-8 md:pt-28">
@@ -54,7 +54,7 @@ export function MatchPageExperience({ match, initial, leagueName, leagueFaName, 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-2xl border border-brand/30 bg-brand/10 text-brand"><Trophy size={18} /></span><div><p className="text-[10px] font-black uppercase tracking-[.22em] text-brand">{displayLeagueName}</p><p className="mt-1 text-xs font-semibold text-white/45">{t("مرکز رسمی مسابقه در LowBlock", "Official LowBlock match centre")}</p></div></div>
               <div className={`inline-flex items-center gap-2 rounded-full border px-3 py-2 text-[10px] font-black uppercase tracking-[.16em] ${isLive ? "border-rose-400/40 bg-rose-500/10 text-rose-200" : isFinished ? "border-white/15 bg-white/[.06] text-white/60" : "border-brand/30 bg-brand/10 text-brand"}`}>
-                {isLive ? <><Radio size={13} className="animate-pulse" /> {t("زنده", "Live now")}</> : isFinished ? t("پایان مسابقه", "Full time") : <><CalendarDays size={13} /> {kickoffLabel}</>}
+                {isLive ? <><Radio size={13} className="animate-pulse" /> {t("زنده", "Live now")}</> : isFinished ? t("پایان مسابقه", "Full time") : <><CalendarDays size={13} /> <LocalDate value={match.kickoffAt} locale={fa ? "fa-IR" : "en-GB"} /> <LocalTime value={match.kickoffAt} locale={fa ? "fa-IR" : "en-GB"} /></>}
               </div>
             </div>
             <div className="mt-10 grid items-center gap-6 md:grid-cols-[1fr_auto_1fr] md:gap-10">
@@ -70,6 +70,8 @@ export function MatchPageExperience({ match, initial, leagueName, leagueFaName, 
           <section><div className="mb-4 flex items-end justify-between gap-4"><div><p className="text-[10px] font-black uppercase tracking-[.22em] text-brand">{t("نوبت تو", "Your moment")}</p><h1 className="mt-1 text-2xl font-black tracking-tight text-white sm:text-3xl">{t("چه تیمی امتیاز می‌گیرد؟", "Who takes the points?")}</h1></div><span className="hidden items-center gap-1.5 text-xs font-bold text-white/35 sm:flex"><Flame size={14} className="text-brand" /> {t("یک پیش‌بینی، یک نتیجه", "One pick. One result.")}</span></div><PredictionCard match={match} initial={initial} openOnMount={false} index={0} /></section>
           <aside className="space-y-4"><div className="rounded-[1.5rem] border border-brand/20 bg-brand/[.07] p-5"><div className="flex items-start gap-3"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand text-[#07100b]"><BarChart3 size={17} /></span><div><h2 className="text-sm font-black text-white">{t("برتری‌ات را حفظ کن", "Keep your edge")}</h2><p className="mt-1 text-xs leading-5 text-white/50">{t("پیش‌بینی تو بخشی از داستان مسابقه و مسیر صعودت در جدول می‌شود.", "Your prediction becomes part of the live match story and your leaderboard climb.")}</p></div></div><a href="/leaderboard" className="mt-4 inline-flex items-center gap-2 text-xs font-black text-brand transition hover:text-white">{t("جدول امتیازات", "See the leaderboard")} <ChevronRight size={14} className={fa ? "rotate-180" : ""} /></a></div><a href="/h2h" className="group flex items-center justify-between rounded-[1.5rem] border border-white/[.08] bg-white/[.035] p-5 transition hover:border-brand/30 hover:bg-white/[.06]"><span><span className="block text-[10px] font-black uppercase tracking-[.18em] text-white/35">{t("بیشتر کشف کن", "Go deeper")}</span><span className="mt-1 block text-sm font-black text-white">{t("ذهن‌های فوتبالی را مقایسه کن", "Compare football minds")}</span></span><span className="grid h-9 w-9 place-items-center rounded-full border border-white/10 text-white/45 transition group-hover:border-brand group-hover:text-brand"><ChevronRight size={16} className={fa ? "rotate-180" : ""} /></span></a></aside>
         </div>
+
+        {showIntelligence && <div className="mt-8"><MatchIntelligence matchId={String(match.providerMatchId)} initialMatch={match} /></div>}
 
         {relatedMatches.length > 0 && <section className="mt-14"><div className="mb-4 flex items-end justify-between"><div><p className="text-[10px] font-black uppercase tracking-[.22em] text-brand">{t("اینجا متوقف نشو", "Don’t stop here")}</p><h2 className="mt-1 text-2xl font-black tracking-tight">{t(`بیشتر از ${leagueFaName}`, `More from ${leagueName}`)}</h2></div><a href="/matches" className="inline-flex items-center gap-1 text-xs font-black text-brand">{t("مشاهده همه", "View all")} <ChevronRight size={14} className={fa ? "rotate-180" : ""} /></a></div><div className="grid gap-3 md:grid-cols-3">{relatedMatches.map((item) => <RelatedMatch key={item.providerMatchId} match={item} language={language} />)}</div></section>}
       </div>

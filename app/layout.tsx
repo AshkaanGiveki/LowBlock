@@ -35,11 +35,11 @@ export const metadata: Metadata = {
   creator: "LowBlock",
   publisher: "LowBlock",
   robots: {
-    index: true,
-    follow: true,
+    index: process.env.NEXT_PUBLIC_LOWBLOCK_PREVIEW !== "true",
+    follow: process.env.NEXT_PUBLIC_LOWBLOCK_PREVIEW !== "true",
     googleBot: {
-      index: true,
-      follow: true,
+      index: process.env.NEXT_PUBLIC_LOWBLOCK_PREVIEW !== "true",
+      follow: process.env.NEXT_PUBLIC_LOWBLOCK_PREVIEW !== "true",
       "max-image-preview": "large",
       "max-snippet": -1,
       "max-video-preview": -1,

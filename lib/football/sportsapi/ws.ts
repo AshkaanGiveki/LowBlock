@@ -22,6 +22,7 @@ export class SportsApiWebSocketManager {
   }
 
   public subscribeToChannel(channel: string) {
+    if (this.activeSubscriptions.has(channel)) return;
     this.activeSubscriptions.add(channel);
     if (this.ws !== null && this.ws.readyState === 1) {
       this.ws.send(JSON.stringify({ action: "subscribe", channel }));
@@ -29,6 +30,7 @@ export class SportsApiWebSocketManager {
   }
 
   public unsubscribeFromChannel(channel: string) {
+    if (!this.activeSubscriptions.has(channel)) return;
     this.activeSubscriptions.delete(channel);
     if (this.ws !== null && this.ws.readyState === 1) {
       this.ws.send(JSON.stringify({ action: "unsubscribe", channel }));
@@ -64,6 +66,7 @@ export class SportsApiWebSocketManager {
       this.ws = new WebSocket(url);
 
       this.ws.onopen = () => {
+        if (!isSportsApiRealtimeEnabled()) { this.disconnect(); return; }
         this.isConnecting = false;
         this.reconnectAttempts = 0;
 
@@ -140,8 +143,8 @@ export class SportsApiWebSocketManager {
       this.ws.onmessage = null;
       this.ws.onclose = null;
       this.ws.onerror = null;
-      if (this.ws.readyState === 1) {
-        this.ws.close();
+      if (this.ws.readyState === 0 || this.ws.readyState === 1) {
+        try { this.ws.close(); } catch { /* socket already closing */ }
       }
       this.ws = null;
     }
@@ -157,9 +160,13 @@ export class SportsApiWebSocketManager {
 
     this.reconnectAttempts++;
 
+    // Jitter prevents multiple reconnecting processes from synchronizing.
+    const jitteredDelay = Math.min(env.SPORTSAPI_RECONNECT_MAX_DELAY_MS, delay + Math.floor(Math.random() * delay * 0.2));
     setTimeout(() => {
+      // A lease may have been lost after this reconnect was scheduled.
+      if (this.manualDisconnect || !isSportsApiRealtimeEnabled()) return;
       this.connect();
-    }, delay);
+    }, jitteredDelay);
   }
 }
 
@@ -168,10 +175,14 @@ export class SportsApiWebSocketManager {
  * Long-lived WebSocket connections are multiplied across serverless
  * instances and can exhaust the MongoDB connection/pool budget.
  */
+let ingestionLeaseDeadline = 0;
+export function setLiveIngestionLeaseDeadline(deadline: number): void { ingestionLeaseDeadline = deadline; }
 export function isSportsApiRealtimeEnabled(): boolean {
   if (env.SPORTSAPI_WS_ENABLED === false) return false;
+  // Only the dedicated ingestion worker may own an upstream connection.
+  // Application/serverless/browser requests are always cache-only.
   if (process.env.NODE_ENV === "test") return true;
-  return process.env.VERCEL !== "1" || process.env.SPORTSAPI_REALTIME_ENABLED === "true";
+  return process.env.LOWBLOCK_LIVE_INGESTION_WORKER === "true" && Date.now() < ingestionLeaseDeadline && process.env.VERCEL !== "1" && process.env.NEXT_PUBLIC_LOWBLOCK_PREVIEW !== "true";
 }
 
 // Global singleton for server/client contexts
