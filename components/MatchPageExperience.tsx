@@ -5,6 +5,7 @@ import { PredictionCard } from "@/components/PredictionCard";
 import { TeamCrest } from "@/components/TeamCrest";
 import { teamName } from "@/lib/football/team-names";
 import { formatNumber } from "@/lib/text";
+import { LocalDate, LocalTime } from "@/components/LocalDateTime";
 import { MatchIntelligence } from "@/components/MatchIntelligence";
 import {
   ArrowRight,
@@ -37,9 +38,6 @@ export function MatchPageExperience({ match, initial, leagueName, leagueFaName, 
   const home = teamName(language, match.homeTeam.id, match.homeTeam.name, undefined, match.homeTeam.faName);
   const away = teamName(language, match.awayTeam.id, match.awayTeam.name, undefined, match.awayTeam.faName);
   const hasScore = match.homeGoals != null && match.awayGoals != null;
-  const kickoffLabel = new Intl.DateTimeFormat(fa ? "fa-IR" : "en-GB", {
-    weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
-  }).format(new Date(match.kickoffAt));
 
   return (
     <main lang={language} dir={fa ? "rtl" : "ltr"} className="relative min-h-screen overflow-hidden px-4 pb-28 pt-24 md:px-8 md:pt-28">
@@ -56,7 +54,7 @@ export function MatchPageExperience({ match, initial, leagueName, leagueFaName, 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-2xl border border-brand/30 bg-brand/10 text-brand"><Trophy size={18} /></span><div><p className="text-[10px] font-black uppercase tracking-[.22em] text-brand">{displayLeagueName}</p><p className="mt-1 text-xs font-semibold text-white/45">{t("مرکز رسمی مسابقه در LowBlock", "Official LowBlock match centre")}</p></div></div>
               <div className={`inline-flex items-center gap-2 rounded-full border px-3 py-2 text-[10px] font-black uppercase tracking-[.16em] ${isLive ? "border-rose-400/40 bg-rose-500/10 text-rose-200" : isFinished ? "border-white/15 bg-white/[.06] text-white/60" : "border-brand/30 bg-brand/10 text-brand"}`}>
-                {isLive ? <><Radio size={13} className="animate-pulse" /> {t("زنده", "Live now")}</> : isFinished ? t("پایان مسابقه", "Full time") : <><CalendarDays size={13} /> {kickoffLabel}</>}
+                {isLive ? <><Radio size={13} className="animate-pulse" /> {t("زنده", "Live now")}</> : isFinished ? t("پایان مسابقه", "Full time") : <><CalendarDays size={13} /> <LocalDate value={match.kickoffAt} locale={fa ? "fa-IR" : "en-GB"} /> <LocalTime value={match.kickoffAt} locale={fa ? "fa-IR" : "en-GB"} /></>}
               </div>
             </div>
             <div className="mt-10 grid items-center gap-6 md:grid-cols-[1fr_auto_1fr] md:gap-10">

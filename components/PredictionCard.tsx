@@ -40,6 +40,7 @@ import { PredictionToastCard } from "@/components/PredictionToastCard";
 type Team = { id: number; name: string; faName?: string; logoUrl: string | null };
 type Match = {
   providerMatchId: string;
+  provider?: string;
   leagueCode?: string;
   kickoffAt: Date | string;
   status: string;
@@ -85,7 +86,7 @@ export function PredictionCard({
   const router = useRouter();
   const pathname = usePathname();
   const [activePath, setActivePath] = useState(pathname);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState<number | null>(null);
   const [home, setHome] = useState(initial?.homeGoals?.toString() ?? "");
   const [away, setAway] = useState(initial?.awayGoals?.toString() ?? "");
   const [savedPrediction, setSavedPrediction] = useState(initial ?? null);
@@ -109,42 +110,55 @@ export function PredictionCard({
   }, [match]);
 
   useEffect(() => {
-    const status = String(liveMatch.status);
-    const shouldStream =
-      Boolean(status) &&
-      !["FINISHED", "CANCELLED", "POSTPONED", "VOID"].includes(status);
-    if (!shouldStream) return;
-
-    let eventSource: EventSource | null = null;
-    try {
-      eventSource = new EventSource(`/api/matches/${liveMatch.providerMatchId}/live?stream=true`);
-
-      const applySnapshot = (data: any) => {
-        setLiveMatch((prev) => ({
-          ...prev,
-          homeGoals: data.score?.home ?? prev.homeGoals,
-          awayGoals: data.score?.away ?? prev.awayGoals,
-          status: data.score?.status ?? prev.status,
-          elapsed: data.score?.elapsed !== undefined ? data.score.elapsed : prev.elapsed,
-        }));
-      };
-
-      eventSource.addEventListener("snapshot", (e) => {
-        try { applySnapshot(JSON.parse(e.data)); } catch {}
-      });
-
-      eventSource.addEventListener("update", (e) => {
-        try { applySnapshot(JSON.parse(e.data)); } catch {}
-      });
-
-    } catch {}
-
-    return () => {
-      if (eventSource) eventSource.close();
+    const status = String(liveMatch.status).toUpperCase();
+    if (["FINISHED","FT","AET","CANCELLED","POSTPONED","VOID"].includes(status)) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let running = false;
+    let etag: string | null = null;
+    const clear = () => { if (timer) clearTimeout(timer); timer = undefined; };
+    const refresh = async () => {
+      if (controller.signal.aborted || running || document.visibilityState === "hidden") return;
+      running = true;
+      try {
+        const id = encodeURIComponent(match.providerMatchId);
+        const query = match.provider ? "?provider=" + encodeURIComponent(match.provider) : "";
+        const response = await fetch("/api/matches/" + id + "/live" + query, {
+          cache: "no-store", signal: controller.signal,
+          headers: etag ? { "If-None-Match": etag } : {},
+        });
+        if (response.ok && response.status !== 304) {
+          const data = await response.json();
+          if (controller.signal.aborted) return;
+          etag = response.headers.get("etag");
+          setLiveMatch(prev => ({
+            ...prev,
+            homeGoals: data.score?.home ?? prev.homeGoals,
+            awayGoals: data.score?.away ?? prev.awayGoals,
+            homePenaltyGoals: data.score?.penalties?.home ?? prev.homePenaltyGoals,
+            awayPenaltyGoals: data.score?.penalties?.away ?? prev.awayPenaltyGoals,
+            status: data.score?.status ?? prev.status,
+            elapsed: data.score?.elapsed ?? prev.elapsed,
+          }));
+        }
+      } catch { /* Keep the last verified snapshot. */ }
+      finally {
+        running = false;
+        if (!controller.signal.aborted && document.visibilityState === "visible") {
+          const until = new Date(match.kickoffAt).getTime() - Date.now();
+          const delay = ["LIVE","IN_PLAY","PAUSED","SUSPENDED","1H","2H","HT","ET","PEN"].includes(status) ? 30_000 : until > 90 * 60_000 ? 600_000 : 90_000;
+          timer = setTimeout(refresh, delay + Math.floor(Math.random() * 5000));
+        }
+      }
     };
-  }, [liveMatch.providerMatchId, liveMatch.status]);
+    const visibility = () => { clear(); if (document.visibilityState === "visible") void refresh(); };
+    void refresh();
+    document.addEventListener("visibilitychange", visibility);
+    return () => { controller.abort(); clear(); document.removeEventListener("visibilitychange",visibility); };
+  }, [match.providerMatchId, match.provider, match.kickoffAt, liveMatch.status]);
 
   useEffect(() => {
+    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, []);
@@ -154,11 +168,12 @@ export function PredictionCard({
     return () => window.clearTimeout(timer);
   }, [authToast, router]);
   const kickoff = new Date(match.kickoffAt).getTime();
+  const clock = now ?? kickoff;
   const hasResult = liveMatch.homeGoals != null && liveMatch.awayGoals != null;
   const finished = liveMatch.status === "FINISHED" || liveMatch.status === "FT";
   const started =
     !finished &&
-    (liveMatch.status === "LIVE" || liveMatch.status === "SUSPENDED" || now >= kickoff);
+    (liveMatch.status === "LIVE" || liveMatch.status === "SUSPENDED" || (now !== null && now >= kickoff));
   const live = LIVE_SCORE_UI_ENABLED && started;
   const locked = started || finished;
   useEffect(() => {
@@ -295,7 +310,7 @@ export function PredictionCard({
       awayPenaltyGoals={liveMatch.awayPenaltyGoals}
       elapsed={liveMatch.elapsed}
       kickoff={kickoff}
-      now={now}
+      now={clock}
       language={language}
     />
   );
@@ -364,11 +379,11 @@ export function PredictionCard({
             <span
               className={`rounded-full border px-2.5 py-1 ${live ? "border-red-400/50 bg-red-500/15 text-red-200" : "border-brand/30 bg-brand/10 text-brand"}`}
             >
-              {live || finished || now >= kickoff ? (
+              {live || finished || (now !== null && now >= kickoff) ? (
                 statusText
               ) : (
                 <CountdownDisplay
-                  milliseconds={Math.max(0, kickoff - now)}
+                  milliseconds={Math.max(0, kickoff - clock)}
                   language={language}
                 />
               )}

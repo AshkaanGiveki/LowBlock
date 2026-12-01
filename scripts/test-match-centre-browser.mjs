@@ -16,7 +16,8 @@ try {
   for(const width of [320,390,768,1440]) for(const language of ["en","fa"]) {
     const page=await browser.newPage({viewport:{width,height:900},reducedMotion:"reduce"});
     const errors=[];
-    page.on("pageerror",e=>errors.push(e.message));
+    page.on("pageerror",e=>errors.push(e.stack || e.message));
+    page.on("console",m=>{if(m.type()==="error" && /hydration|validateDOMNesting|cannot be a descendant/i.test(m.text())) errors.push(m.text());});
     await page.addInitScript(lang=>localStorage.setItem("lowblock_language",lang),language);
     // No cross-origin network, and preference lookup must not override the test language.
     await page.route("**/*",route=>route.request().url().startsWith(origin+"/")?route.continue():route.abort());
@@ -31,11 +32,12 @@ try {
       await centre.waitFor();
       await page.waitForFunction(()=>document.querySelector('[data-testid="match-centre-panel"]')?.getAttribute("aria-busy")==="false");
       await page.waitForFunction(lang=>document.querySelector('[data-testid="match-centre"]')?.getAttribute("lang")===lang,language);
+      console.log("Checking "+width+"px "+language+" "+mode);
       for(const tab of tabs) {
         const button=centre.locator('[data-section="'+tab+'"]');
         await button.click();
         if(await button.getAttribute("aria-pressed")!=="true") throw new Error("Tab not selected: "+tab);
-        await panel.locator("> div").first().waitFor({state:"visible"});
+        await panel.locator(":scope > div").first().waitFor({state:"visible"});
         const bounds=await centre.boundingBox();
         if(!bounds||bounds.x < -1||bounds.x+bounds.width>width+1) throw new Error("Centre overflow: "+width+" "+language+" "+tab);
         const contentOverflow=await panel.evaluate(el=>el.scrollWidth>el.clientWidth+2);
