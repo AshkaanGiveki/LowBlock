@@ -66,6 +66,10 @@ jobs:
         run: npm exec -- tsx scripts/seed-intelligence-ci.ts
       - name: Production build with no provider credentials
         run: npm run build
+      - name: Install isolated browser QA tooling
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps chromium
       - name: Cached API, page smoke and isolated load validation
         shell: bash
         run: |
@@ -87,8 +91,16 @@ jobs:
           curl -fsS --max-time 30 http://127.0.0.1:3100/matches/9876543210 -o /tmp/match.html
           grep -q 'MATCH INTELLIGENCE' /tmp/match.html
           curl -fsS --max-time 30 http://127.0.0.1:3100/matches -o /tmp/matches.html
+          node scripts/test-match-centre-browser.mjs
           INTELLIGENCE_MAX_P95_MS=4000 npm run test:intelligence:load -- "$url" 50 200
           INTELLIGENCE_MAX_P95_MS=4000 npm run test:intelligence:load -- "$url" 100 500
+      - name: Upload match centre visual QA captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: match-centre-visual-qa
+          path: match-centre-screenshots/
+          if-no-files-found: ignore
       - name: Verify that the isolated smoke/load run made no SportsAPI REST attempts
         run: |
           npm exec -- tsx -e 'import { MongoClient } from "mongodb"; (async()=>{const c=new MongoClient(process.env.MONGODB_URI!); await c.connect(); try {const d=c.db();const count=await d.collection("sportsApiRequests").countDocuments();const reservations=await d.collection("sportsApiQuotaReservations").countDocuments({used:{$gt:0}});if(count||reservations) throw new Error("Unexpected provider attempts during CI");console.log("Zero provider REST attempts in the isolated database");}finally{await c.close()}})().catch(e=>{console.error(e);process.exit(1)})'

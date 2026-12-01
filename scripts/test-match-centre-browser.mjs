@@ -1,0 +1,56 @@
+// Isolated synthetic preview only. No production or provider traffic.
+import { chromium } from "playwright";
+import { mkdir } from "node:fs/promises";
+const origin = "http://127.0.0.1:3100";
+const url = origin + "/matches/9876543210";
+const payload = await fetch(origin + "/api/matches/9876543210/intelligence").then(r => r.json());
+if (payload.match?.providerMatchId !== "9876543210") throw new Error("Expected synthetic fixture");
+const players = Array.from({length:11}, (_, i) => ({id:i+1,name:"Player "+(i+1),number:i+1}));
+const now = new Date().toISOString();
+const populated = {...payload, live:{...payload.live, updatedAt:now,lineups:{confirmed:true,home:{formation:"4-3-3",players,substitutes:[{id:90,name:"Reserve Player",number:19}]},away:{formation:"4-4-2",players,substitutes:[]}}},historical:{...payload.historical,providerHistory:{source:"sportsapi",updatedAt:now,form:{home:{results:["W","D","W","L","W"],fixtures:[]},away:{results:["L","W","D","W","D"],fixtures:[]}},duel:{homeWins:7,draws:3,awayWins:4}},standingsVerified:true,standingsUpdatedAt:now,standings:[{rank:1,team:payload.match.homeTeam,played:12,wins:8,draws:3,losses:1,goalDifference:11,points:27},{rank:2,team:payload.match.awayTeam,played:12,wins:7,draws:3,losses:2,goalDifference:8,points:24}]}};
+const empty={...payload,live:null,historical:null,availability:{}};
+const tabs=["overview","timeline","stats","lineups","form","h2h","standings"];
+const browser=await chromium.launch({headless:true});
+await mkdir("match-centre-screenshots",{recursive:true});
+try {
+  for(const width of [320,390,768,1440]) for(const language of ["en","fa"]) {
+    const page=await browser.newPage({viewport:{width,height:900},reducedMotion:"reduce"});
+    const errors=[];
+    page.on("pageerror",e=>errors.push(e.message));
+    await page.addInitScript(lang=>localStorage.setItem("lowblock_language",lang),language);
+    // No cross-origin network, and preference lookup must not override the test language.
+    await page.route("**/*",route=>route.request().url().startsWith(origin+"/")?route.continue():route.abort());
+    await page.route("**/api/notifications/preferences",route=>route.fulfill({json:{language}}));
+    let state=populated;
+    await page.route("**/api/matches/9876543210/intelligence*",route=>route.fulfill({json:state}));
+    for(const mode of ["loaded","empty"]) {
+      state=mode==="loaded"?populated:empty;
+      await page.goto(url,{waitUntil:"domcontentloaded"});
+      const centre=page.getByTestId("match-centre");
+      const panel=page.getByTestId("match-centre-panel");
+      await centre.waitFor();
+      await page.waitForFunction(()=>document.querySelector('[data-testid="match-centre-panel"]')?.getAttribute("aria-busy")==="false");
+      await page.waitForFunction(lang=>document.querySelector('[data-testid="match-centre"]')?.getAttribute("lang")===lang,language);
+      for(const tab of tabs) {
+        const button=centre.locator('[data-section="'+tab+'"]');
+        await button.click();
+        if(await button.getAttribute("aria-pressed")!=="true") throw new Error("Tab not selected: "+tab);
+        await panel.locator("> div").first().waitFor({state:"visible"});
+        const bounds=await centre.boundingBox();
+        if(!bounds||bounds.x < -1||bounds.x+bounds.width>width+1) throw new Error("Centre overflow: "+width+" "+language+" "+tab);
+        const contentOverflow=await panel.evaluate(el=>el.scrollWidth>el.clientWidth+2);
+        if(contentOverflow) throw new Error("Unexpected panel overflow: "+width+" "+language+" "+tab);
+        if(mode==="loaded"&&tab==="lineups") {
+          await panel.getByRole("button").nth(1).click();
+          if(await panel.getByText("4-4-2",{exact:true}).count()===0) throw new Error("Away formation did not update");
+        }
+        if((width===390||width===1440)&&mode==="loaded"||width===390&&mode==="empty") {
+          await centre.screenshot({path:"match-centre-screenshots/"+width+"-"+language+"-"+mode+"-"+tab+".png",animations:"disabled"});
+        }
+      }
+    }
+    if(errors.length) throw new Error(errors.join("\n"));
+    await page.close();
+    console.log("All tabs verified at "+width+"px "+language+" loaded/empty");
+  }
+} finally {await browser.close();}

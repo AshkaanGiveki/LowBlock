@@ -38,7 +38,7 @@ function isFinished(status: string) {
 function pollingDelay(match: any, live: MatchIntel["live"]): number | null {
   const status = String(live?.score?.status || match?.status || "SCHEDULED").toUpperCase();
   if (isFinished(status)) return null;
-  if (["LIVE", "IN_PLAY", "PAUSED", "SUSPENDED"].includes(status)) return 30_000;
+  if (["LIVE", "IN_PLAY", "PAUSED", "SUSPENDED", "1H", "2H", "HT", "ET", "PEN", "BREAK"].includes(status)) return 30_000;
   const start = new Date(match?.kickoffAt ?? 0).getTime();
   if (!Number.isFinite(start)) return 300_000;
   const until = start - Date.now();
@@ -47,6 +47,10 @@ function pollingDelay(match: any, live: MatchIntel["live"]): number | null {
 
 
 export function MatchIntelligence({ matchId, initialMatch }: { matchId: string; initialMatch?: any }) {
+  return <MatchIntelligenceSession key={(initialMatch?.provider ?? "") + ":" + matchId} matchId={matchId} initialMatch={initialMatch} />;
+}
+
+function MatchIntelligenceSession({ matchId, initialMatch }: { matchId: string; initialMatch?: any }) {
   const { language, t } = useLanguage();
   const [selected, setSelected] = useState<Section>("overview");
   const [info, setInfo] = useState<MatchIntel | null>(null);
@@ -54,12 +58,8 @@ export function MatchIntelligence({ matchId, initialMatch }: { matchId: string; 
   const [error, setError] = useState(false);
   const [lastChecked, setLastChecked] = useState<number | null>(null);
   useEffect(() => {
-    setInfo(null);
-    setLoading(true);
-    setError(false);
-    setLastChecked(null);
-    setSelected("overview");
     let active = true;
+    const controller = new AbortController();
     let etag: string | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let latest: MatchIntel | null = null;
@@ -71,6 +71,7 @@ export function MatchIntelligence({ matchId, initialMatch }: { matchId: string; 
       try {
         const response = await fetch("/api/matches/" + encodeURIComponent(matchId) + "/intelligence" + (initialMatch?.provider ? "?provider=" + encodeURIComponent(initialMatch.provider) : ""), {
           cache: "no-store",
+          signal: controller.signal,
           headers: etag ? { "If-None-Match": etag } : {},
         });
         if (response.status !== 304) {
@@ -97,8 +98,8 @@ export function MatchIntelligence({ matchId, initialMatch }: { matchId: string; 
     };
     void refresh();
     document.addEventListener("visibilitychange", onVisibility);
-    return () => { active = false; clear(); document.removeEventListener("visibilitychange", onVisibility); };
-  }, [matchId, initialMatch?.status, initialMatch?.kickoffAt, initialMatch?.provider]);
+    return () => { active = false; controller.abort(); clear(); document.removeEventListener("visibilitychange", onVisibility); };
+  }, [matchId, initialMatch?.provider]);
 
 
   return <MatchCentreView match={info?.match || initialMatch} info={info} selected={selected} onSelect={setSelected} loading={loading} error={error} lastChecked={lastChecked} language={language} t={t} />;
