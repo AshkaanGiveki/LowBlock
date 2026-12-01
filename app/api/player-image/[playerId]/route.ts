@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 const maxBytes=64*1024;
 
-export function playerPortraitDirectory():string {
+function playerPortraitDirectory():string {
   // Reuse the persistent volume already mounted for team logos. Production
   // app has a read-only mount; only the offline media importer writes.
   return process.env.LOWBLOCK_PLAYER_PORTRAIT_DIR || path.join(process.cwd(),"assets","team-logos","player-portraits");
