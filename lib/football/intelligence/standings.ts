@@ -29,31 +29,31 @@ export function parseProviderStandings(response: unknown): VerifiedStandingRow[]
   const candidates = root?.standings ?? root?.data?.standings ?? root?.rows ?? root;
   const groups = Array.isArray(candidates) ? candidates : candidates?.rows;
   if (!Array.isArray(groups)) return null;
-  const rows = groups.every((row: any) => row?.team)
+  const rows = groups.every((row: any) => row?.team?.id || row?.teamId)
     ? groups
     : (groups.find((group: any) => group?.type === "total" || group?.type === "overall") ?? groups[0])?.rows;
   if (!Array.isArray(rows) || rows.length < 4) return null;
   const normalized: VerifiedStandingRow[] = [];
   for (const row of rows) {
     const rank = Number(row.position ?? row.rank);
-    const id = Number(row.team?.id);
+    const id = Number(row.team?.id ?? row.teamId);
     const points = Number(row.points);
     const played = Number(row.matchesPlayed ?? row.played ?? row.all?.played);
-    const name = row.team?.name;
+    const name = row.team?.name ?? row.teamName;
     if (!Number.isInteger(rank) || rank < 1 || !Number.isInteger(id) || id < 1 ||
         !Number.isFinite(points) || !Number.isInteger(played) || played < 0 ||
         typeof name !== "string" || !name.trim()) return null;
     const nullable = (value: unknown): number | null =>
       value === null || value === undefined || value === "" ? null : Number.isFinite(Number(value)) ? Number(value) : null;
     normalized.push({
-      rank, team: { id, name, logoUrl: row.team.logoUrl ?? row.team.logo ?? null },
+      rank, team: { id, name, logoUrl: row.team?.logoUrl ?? row.team?.logo ?? null },
       played, points,
-      wins: nullable(row.wins ?? row.all?.win),
-      draws: nullable(row.draws ?? row.all?.draw),
-      losses: nullable(row.losses ?? row.all?.lose),
+      wins: nullable(row.wins ?? row.won ?? row.all?.win),
+      draws: nullable(row.draws ?? row.drawn ?? row.all?.draw),
+      losses: nullable(row.losses ?? row.lost ?? row.all?.lose),
       goalsFor: nullable(row.scoresFor ?? row.goalsFor ?? row.goals?.for),
       goalsAgainst: nullable(row.scoresAgainst ?? row.goalsAgainst ?? row.goals?.against),
-      goalDifference: nullable(row.scoreDifference ?? row.goalDifference),
+      goalDifference: nullable(row.scoreDifference ?? row.goalDifference ?? row.goalDiff),
     });
   }
   if (new Set(normalized.map((row) => row.team.id)).size !== normalized.length ||

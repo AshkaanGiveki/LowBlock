@@ -38,8 +38,12 @@ async function performActiveMatchSubscriptionSync(): Promise<void> {
       })
       .project({ providerMatchId: 1, status: 1, kickoffAt: 1 })
       .sort({ kickoffAt: 1 })
-      .limit(MAX_TRACKED_MATCHES)
+      .limit(160)
       .toArray();
+    // Prefer genuinely active fixtures and just-started matches over distant kickoff or stale LIVE rows.
+    const priority=(m:any)=>{const delta=new Date(m.kickoffAt).getTime()-now;return delta<=0&&delta>=-150*60000?0:delta>0?1:2};
+    matches.sort((a,b)=>priority(a)-priority(b)||Math.abs(new Date(a.kickoffAt).getTime()-now)-Math.abs(new Date(b.kickoffAt).getTime()-now));
+    matches.splice(MAX_TRACKED_MATCHES);
 
     if (!isSportsApiRealtimeEnabled()) return;
     const ws = getSportsApiWsManager();

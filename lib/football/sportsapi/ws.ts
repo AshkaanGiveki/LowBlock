@@ -10,6 +10,11 @@ export class SportsApiWebSocketManager {
   private isConnecting = false;
   private pingInterval: NodeJS.Timeout | null = null;
   private manualDisconnect = false;
+  private lastFrameAt=0;
+  private connectTimer:ReturnType<typeof setTimeout>|null=null;
+  private reconnectTimer:ReturnType<typeof setTimeout>|null=null;
+  private health=new Map<string,{ackAt:number|null,lastDataAt:number|null,lastRetryAt:number,errors:number}>();
+  private natsConnected:boolean|null=null;
 
   constructor() {}
 
@@ -18,12 +23,16 @@ export class SportsApiWebSocketManager {
       connected: this.ws !== null && this.ws.readyState === 1,
       activeSubscriptions: Array.from(this.activeSubscriptions),
       reconnectAttempts: this.reconnectAttempts,
+      lastFrameAt:this.lastFrameAt||null,
+      natsConnected:this.natsConnected,
+      channels:Array.from(this.activeSubscriptions,channel=>({channel,...this.health.get(channel)})),
     };
   }
 
   public subscribeToChannel(channel: string) {
     if (this.activeSubscriptions.has(channel)) return;
     this.activeSubscriptions.add(channel);
+    this.health.set(channel,{ackAt:null,lastDataAt:null,lastRetryAt:Date.now(),errors:0});
     if (this.ws !== null && this.ws.readyState === 1) {
       this.ws.send(JSON.stringify({ action: "subscribe", channel }));
     }
@@ -32,6 +41,7 @@ export class SportsApiWebSocketManager {
   public unsubscribeFromChannel(channel: string) {
     if (!this.activeSubscriptions.has(channel)) return;
     this.activeSubscriptions.delete(channel);
+    this.health.delete(channel);
     if (this.ws !== null && this.ws.readyState === 1) {
       this.ws.send(JSON.stringify({ action: "unsubscribe", channel }));
     }
@@ -60,19 +70,26 @@ export class SportsApiWebSocketManager {
     this.manualDisconnect = false;
     this.isConnecting = true;
 
-    const url = `${env.SPORTSAPI_WS_URL}?x-api-key=${apiKey}`;
+    const endpoint=new URL(env.SPORTSAPI_WS_URL); endpoint.searchParams.set("x-api-key",apiKey);
+    const url=endpoint.toString();
 
     try {
       this.ws = new WebSocket(url);
+      const socket=this.ws;
+      this.connectTimer=setTimeout(()=>{if(this.ws===socket&&socket.readyState===0){this.cleanup();this.scheduleReconnect()}},15000);
+      this.connectTimer.unref?.();
 
       this.ws.onopen = () => {
         if (!isSportsApiRealtimeEnabled()) { this.disconnect(); return; }
         this.isConnecting = false;
+        if(this.connectTimer)clearTimeout(this.connectTimer);this.connectTimer=null;
+        this.lastFrameAt=Date.now();
         this.reconnectAttempts = 0;
 
         // Restore subscriptions
         for (const channel of this.activeSubscriptions) {
           if (this.ws !== null && this.ws.readyState === 1) {
+            this.health.set(channel,{ackAt:null,lastDataAt:null,lastRetryAt:Date.now(),errors:0});
             this.ws.send(JSON.stringify({ action: "subscribe", channel }));
           }
         }
@@ -81,7 +98,10 @@ export class SportsApiWebSocketManager {
         if (this.pingInterval) clearInterval(this.pingInterval);
         this.pingInterval = setInterval(() => {
           if (this.ws !== null && this.ws.readyState === 1) {
-            this.ws.send(JSON.stringify({ action: "ping" }));
+            if(Date.now()-this.lastFrameAt>90000){this.cleanup();this.scheduleReconnect();return}
+            this.ws.send(JSON.stringify({ action: "ping", channel:"live-scores" }));
+            // Retry unacknowledged subscriptions, not quiet acknowledged data streams.
+            for(const [channel,h] of this.health)if(!h.ackAt&&Date.now()-h.lastRetryAt>60000&&h.errors<3){h.lastRetryAt=Date.now();h.errors++;this.ws.send(JSON.stringify({action:"subscribe",channel}))}
           }
         }, 30000);
         this.pingInterval.unref?.();
@@ -89,18 +109,17 @@ export class SportsApiWebSocketManager {
 
       this.ws.onmessage = (event) => {
         try {
-          const payload = JSON.parse(event.data);
-          if (
-            payload.action === "pong" ||
-            payload.event === "pong" ||
-            payload.type === "welcome" ||
-            payload.type === "subscribed"
-          ) {
-            return;
-          }
-
-          const channel = payload.channel || "live-scores";
-
+          const payload = JSON.parse(typeof event.data==="string"?event.data:String(event.data));
+          if(!payload||typeof payload!=="object")return;
+          this.lastFrameAt=Date.now();
+          const kind=payload.type??payload.action??payload.event;
+          const channel=typeof payload.channel==="string"?payload.channel:"live-scores";
+          if(kind==="welcome"){this.natsConnected=typeof payload.natsConnected==="boolean"?payload.natsConnected:null;return}
+          const h=this.health.get(channel)??(channel==="live-scores:football"?this.health.get("live-scores"):undefined);
+          if(kind==="subscribed"){if(h){h.ackAt=Date.now();h.errors=0}return}
+          if(kind==="error"||payload.error){if(h)h.errors++;return}
+          if(["pong","unsubscribed"].includes(kind))return;
+          if(h)h.lastDataAt=Date.now();
           for (const listener of this.listeners) {
             listener(channel, payload);
           }
@@ -117,11 +136,11 @@ export class SportsApiWebSocketManager {
       };
 
       this.ws.onerror = (err) => {
-        console.error("[SportsAPI WS] Error:", err);
+        console.warn("[SportsAPI WS] Transport error");
         this.ws?.close();
       };
     } catch (err) {
-      console.error("[SportsAPI WS] Init Error:", err);
+      console.warn("[SportsAPI WS] Connection initialization failed");
       this.isConnecting = false;
       this.scheduleReconnect();
     }
@@ -134,6 +153,8 @@ export class SportsApiWebSocketManager {
 
   private cleanup() {
     this.isConnecting = false;
+    if(this.connectTimer)clearTimeout(this.connectTimer);this.connectTimer=null;
+    if(this.reconnectTimer)clearTimeout(this.reconnectTimer);this.reconnectTimer=null;
     if (this.pingInterval) {
       clearInterval(this.pingInterval);
       this.pingInterval = null;
@@ -151,7 +172,7 @@ export class SportsApiWebSocketManager {
   }
 
   private scheduleReconnect() {
-    if (this.manualDisconnect) return;
+    if (this.manualDisconnect || this.reconnectTimer) return;
 
     const delay = Math.min(
       env.SPORTSAPI_RECONNECT_INITIAL_DELAY_MS * Math.pow(2, this.reconnectAttempts),
@@ -162,11 +183,13 @@ export class SportsApiWebSocketManager {
 
     // Jitter prevents multiple reconnecting processes from synchronizing.
     const jitteredDelay = Math.min(env.SPORTSAPI_RECONNECT_MAX_DELAY_MS, delay + Math.floor(Math.random() * delay * 0.2));
-    setTimeout(() => {
+    this.reconnectTimer=setTimeout(() => {
+      this.reconnectTimer=null;
       // A lease may have been lost after this reconnect was scheduled.
       if (this.manualDisconnect || !isSportsApiRealtimeEnabled()) return;
       this.connect();
     }, jitteredDelay);
+    this.reconnectTimer.unref?.();
   }
 }
 

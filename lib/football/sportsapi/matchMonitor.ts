@@ -1,6 +1,7 @@
 import { getSportsApiWsManager, isSportsApiRealtimeEnabled } from "./ws";
 import { getDb } from "@/lib/db/mongo";
 import { writeCachedLiveMatch } from "@/lib/football/intelligence/liveCache";
+import { expandLiveDelta, canonicalLiveStatus, scoreNumber, normalizeStats, normalizeLineups, preserveFinalScore } from "./normalizeLive";
 
 export type LiveMatchScore = {
   home: number | null;
@@ -95,28 +96,7 @@ type StateListener = (snapshot: LiveMatchSnapshot) => void;
 /** SportsAPI live updates use flattened delta keys such as
  * `homeScore.current` and `status.code`. Rebuild the nested shape before
  * applying them so deltas are never silently discarded. */
-function expandProviderDelta(value: any): any {
-  if (Array.isArray(value)) return value.map(expandProviderDelta);
-  if (!value || typeof value !== "object") return value;
-
-  const output: Record<string, any> = {};
-  for (const [key, raw] of Object.entries(value)) {
-    const expanded = expandProviderDelta(raw);
-    if (!key.includes(".")) {
-      output[key] = expanded;
-      continue;
-    }
-
-    const parts = key.split(".");
-    let cursor = output;
-    for (const part of parts.slice(0, -1)) {
-      cursor[part] ||= {};
-      cursor = cursor[part];
-    }
-    cursor[parts.at(-1)!] = expanded;
-  }
-  return output;
-}
+const expandProviderDelta = expandLiveDelta;
 
 function providerEventId(event: any): string {
   return String(
@@ -131,11 +111,7 @@ function providerEventId(event: any): string {
   );
 }
 
-function providerScoreValue(value: any, fallback: number | null): number | null {
-  if (typeof value === "number") return value;
-  if (!value || typeof value !== "object") return fallback;
-  return value.display ?? value.current ?? value.normaltime ?? fallback;
-}
+const providerScoreValue = scoreNumber;
 
 function providerPenaltyValue(value: any, fallback: number | null): number | null {
   if (!value || typeof value !== "object") return fallback;
@@ -235,9 +211,10 @@ function reconcileScoreFromIncidents(snapshot: LiveMatchSnapshot, incidents: Liv
   const periodDetails = incidents
     .filter((incident) => incident.type === "period")
     .map((incident) => String(incident.detail || "").toLowerCase());
-  if (periodDetails.some((detail) => detail.includes("ft") || detail.includes("full time") || detail.includes("ended"))) {
+  const latest=periodDetails.at(-1)??"";
+  if (/^(aet|ap|after extra time|after penalties|ended)$/.test(latest) || (/^(ft|full time)$/.test(latest) && snapshot.score.status === "FINISHED")) {
     snapshot.score.status = "FINISHED";
-    const finalIncident = incidents.filter(incident => incident.type === "period" && /\bft\b|full time|ended/i.test(String(incident.detail ?? ""))).at(-1);
+    const finalIncident = incidents.filter(incident => incident.type === "period" && /\b(ft|aet|ap)\b|full time|ended/i.test(String(incident.detail ?? ""))).at(-1);
     if (finalIncident && Number.isFinite(finalIncident.time) && finalIncident.time > 0) snapshot.score.elapsed = finalIncident.time;
   }
 }
@@ -445,7 +422,7 @@ class MatchMonitorService {
   }
 
   public handleWsMessage(channel: string, payload: any) {
-    if (!payload || !isSportsApiRealtimeEnabled()) return;
+    if (!payload || !isSportsApiRealtimeEnabled() || payload.error || ["error","welcome","subscribed","unsubscribed","pong"].includes(payload.type)) return;
     const data = expandProviderDelta(payload?.data || payload);
     if (!data) return;
 
@@ -460,6 +437,8 @@ class MatchMonitorService {
     if (!matchMatch) return;
 
     const matchId = matchMatch[1];
+    const declaredId = data.eventId ?? data.matchId ?? data.event?.id ?? data.match?.id;
+    if (declaredId != null && String(declaredId) !== matchId) return;
     if (process.env.NODE_ENV !== "test" && !getSportsApiWsManager().getStatus().activeSubscriptions.includes("match:" + matchId)) return;
     const subType = matchMatch[2]; // undefined (score/match), incidents, stats, lineups, odds
 
@@ -471,21 +450,13 @@ class MatchMonitorService {
     if (!subType) {
       // Main match update (score, status, time)
       const ev = data.event || data.match || data.data?.event || data.data?.match || data;
-      if (ev.status) {
+      const nextStatus = canonicalLiveStatus(ev);
+      if (preserveFinalScore(snapshot.score,nextStatus)) return;
+      if (nextStatus) {
         this.confirmedStatus.add(matchId);
-        const type = String(ev.status.type || "").toLowerCase();
-        const desc = String(ev.status.description || "").toUpperCase();
-        if (type === "finished" || desc === "ENDED" || desc === "FT" || desc === "AET" || desc === "AFTER ET" || ev.status.code === 100) {
-          snapshot.score.status = "FINISHED";
-        } else if (type === "inprogress" || desc === "INPROGRESS" || desc === "1ST HALF" || desc === "2ND HALF" || desc === "HALFTIME") {
-          snapshot.score.status = "LIVE";
-        } else if (type === "notstarted" || desc === "NOT STARTED" || ev.status.code === 0) {
-          snapshot.score.status = "SCHEDULED";
-          snapshot.score.elapsed = null;
-        } else {
-          snapshot.score.status = desc || snapshot.score.status;
-        }
-        snapshot.score.statusDescription = ev.status.description;
+        snapshot.score.status = nextStatus;
+        snapshot.score.statusDescription = ev.status?.description ?? ev.statusDescription;
+        if(nextStatus==="SCHEDULED")snapshot.score.elapsed=null;
       }
       if (ev.homeScore !== undefined) {
         snapshot.score.home = providerScoreValue(ev.homeScore, snapshot.score.home);
@@ -509,8 +480,10 @@ class MatchMonitorService {
       else snapshot.score.elapsed = providerElapsed(ev) ?? snapshot.score.elapsed;
     } else if (subType === "incidents") {
       const rawIncidents = data.incidents || data.data?.incidents || (Array.isArray(data) ? data : []);
+      if (!Array.isArray(rawIncidents) || !rawIncidents.length) return;
       const parsed: LiveIncident[] = [];
-      for (const inc of rawIncidents) {
+      for (const inc of rawIncidents.slice(0,500)) {
+        if (!inc || typeof inc.incidentType !== "string" || typeof inc.time !== "number" || !Number.isFinite(inc.time) || inc.time < 0) continue;
         let type: LiveIncident["type"] = "other";
         const rawType = String(inc.incidentType || "").toLowerCase();
         if (rawType.includes("goal")) type = "goal";
@@ -532,7 +505,7 @@ class MatchMonitorService {
           type,
           time: inc.time ?? 0,
           addedTime: inc.addedTime ?? null,
-          isHome: Boolean(inc.isHome),
+          isHome: typeof inc.isHome === "boolean" ? inc.isHome : undefined,
           playerName: inc.player?.name || inc.player?.shortName,
           playerInName: inc.playerIn?.name || inc.playerIn?.shortName,
           playerOutName: inc.playerOut?.name || inc.playerOut?.shortName,
@@ -548,69 +521,19 @@ class MatchMonitorService {
         });
       }
       if (parsed.length > 0) {
-        const byId = new Map(snapshot.incidents.map((incident) => [incident.id, incident]));
+        const byId = new Map((payload.type === "snapshot" ? [] : snapshot.incidents).map((incident) => [incident.id, incident]));
         for (const incident of parsed) byId.set(incident.id, incident);
         snapshot.incidents = Array.from(byId.values()).sort((a, b) => a.time - b.time);
         reconcileScoreFromIncidents(snapshot, snapshot.incidents);
       }
     } else if (subType === "stats") {
-      const statsPayload = data.statistics || data.data?.statistics || data;
-      const statsObj = Array.isArray(statsPayload) ? statsPayload : statsPayload?.periods || statsPayload?.groups || [];
-      const groups: LiveStatGroup[] = [];
-      for (const periodGroup of statsObj) {
-        if (periodGroup.groups) {
-          for (const g of periodGroup.groups) {
-            groups.push({
-              groupName: g.groupName || "Stats",
-              items: (g.statisticsItems || []).map((it: any) => ({
-                ...it,
-                name: it.name || it.label || "Statistic",
-                home: it.home ?? it.homeValue ?? "-",
-                away: it.away ?? it.awayValue ?? "-",
-                homeValue: it.homeValue,
-                awayValue: it.awayValue,
-                raw: it,
-              })),
-            });
-          }
-        }
-      }
-      if (groups.length > 0) {
-        snapshot.stats = groups;
-      }
+      const groups=normalizeStats(data);
+      if(!groups.length)return;
+      snapshot.stats=groups;
     } else if (subType === "lineups") {
-      const lineupsObj = data.home || data.away ? data : data.data || data;
-      const homeRaw = lineupsObj.home || {};
-      const awayRaw = lineupsObj.away || {};
-
-      const parsePlayers = (list: any[]) =>
-        (list || []).map((item: any) => ({
-          id: item.player?.id || 0,
-          name: item.player?.name || item.name || "Player",
-          shortName: item.player?.shortName || item.shortName,
-          number: item.player?.jerseyNumber || item.jerseyNumber || "",
-          position: item.player?.position || item.position,
-          substitute: Boolean(item.substitute),
-        }));
-
-      const homePlayers = parsePlayers(homeRaw.players);
-      const awayPlayers = parsePlayers(awayRaw.players);
-
-      if (homePlayers.length > 0 || awayPlayers.length > 0) {
-        snapshot.lineups = {
-          confirmed: Boolean(lineupsObj.confirmed),
-          home: {
-            formation: homeRaw.formation,
-            players: homePlayers.filter((p) => !p.substitute),
-            substitutes: homePlayers.filter((p) => p.substitute),
-          },
-          away: {
-            formation: awayRaw.formation,
-            players: awayPlayers.filter((p) => !p.substitute),
-            substitutes: awayPlayers.filter((p) => p.substitute),
-          },
-        };
-      }
+      const lineups=normalizeLineups(data,snapshot.lineups);
+      if(!lineups)return;
+      snapshot.lineups=lineups;
     } else if (subType === "odds") {
       const marketsRaw = data.markets || data.data?.markets || [];
       const parsedMarkets: LiveOddsMarket[] = [];
@@ -669,24 +592,14 @@ class MatchMonitorService {
         snap.rawProviderPayload.liveScores = item;
         snap.lastUpdateAt = Date.now();
 
-        if (ev.status) {
+        const nextStatus=canonicalLiveStatus(ev);
+        if(preserveFinalScore(snap.score,nextStatus))continue;
+        if(nextStatus){
           this.confirmedStatus.add(matchId);
-          const statusObject = typeof ev.status === "object" ? ev.status : { description: ev.status };
-          const type = String(statusObject.type || "").toLowerCase();
-          const desc = String(statusObject.description || "").toUpperCase();
-          if (type === "finished" || desc === "ENDED" || desc === "FT" || desc === "AET" || desc === "AFTER ET" || ev.status.code === 100) {
-            snap.score.status = "FINISHED";
-          } else if (type === "inprogress" || desc === "INPROGRESS" || desc === "1ST HALF" || desc === "2ND HALF" || desc === "HALFTIME") {
-            snap.score.status = "LIVE";
-          } else if (type === "notstarted" || desc === "NOT STARTED" || ev.status.code === 0) {
-            snap.score.status = "SCHEDULED";
-            snap.score.elapsed = null;
-          } else {
-            snap.score.status = desc || snap.score.status;
-          }
-          snap.score.statusDescription = statusObject.description;
+          snap.score.status=nextStatus;
+          snap.score.statusDescription=ev.status?.description??ev.statusDescription;
+          if(nextStatus==="SCHEDULED")snap.score.elapsed=null;
         }
-
         if (ev.homeScore !== undefined) {
           snap.score.home = providerScoreValue(ev.homeScore, snap.score.home);
           snap.score.penalties = {
@@ -792,9 +705,17 @@ class MatchMonitorService {
         updateFields.elapsed = snapshot.score.elapsed;
       }
 
-      await db.collection("matches").updateOne(
-        { provider: "sportsapi", providerMatchId: matchId },
-        { $set: updateFields },
+      const matchFilter={provider:"sportsapi",providerMatchId:matchId};
+      const current=await db.collection<any>("matches").findOne(matchFilter,{projection:{status:1,homeGoals:1,awayGoals:1,homePenaltyGoals:1,awayPenaltyGoals:1,elapsed:1}});
+      if(!current)return;
+      const terminal=["FINISHED","FT","AET","VOID","CANCELLED","POSTPONED"];
+      if(terminal.includes(current.status)&&snapshot.score.status!=="FINISHED"){
+        snapshot.score={...snapshot.score,status:current.status,home:current.homeGoals??null,away:current.awayGoals??null,elapsed:current.elapsed??null,penalties:{home:current.homePenaltyGoals??null,away:current.awayPenaltyGoals??null}};
+        for(const key of Object.keys(updateFields))if(key!=="updatedAt")delete updateFields[key];
+      }
+      if(Object.keys(updateFields).length>1)await db.collection("matches").updateOne(
+        {...matchFilter,...(snapshot.score.status==="FINISHED"?{}:{status:{$nin:terminal}})},
+        {$set:updateFields},
       );
 
       // 2. Persist to matchDetails collection
@@ -802,9 +723,9 @@ class MatchMonitorService {
         matchId,
         provider: "sportsapi",
         ...(this.confirmedStatus.has(matchId) || snapshot.score.status === "FINISHED" || snapshot.score.home != null || snapshot.score.away != null ? { score: snapshot.score } : {}),
-        rawProviderPayload: snapshot.rawProviderPayload || {},
         updatedAt: new Date(),
       };
+      for(const [key,value] of Object.entries(snapshot.rawProviderPayload??{}))if(["score","liveScores","incidents","stats","lineups"].includes(key))detailsUpdate["rawProviderPayload."+key]=value;
       if (snapshot.incidents && snapshot.incidents.length > 0) {
         detailsUpdate.incidents = snapshot.incidents;
       }
@@ -830,13 +751,9 @@ class MatchMonitorService {
         { upsert: true },
       );
 
-      // Redis holds the latest lightweight live state; Mongo remains durable.
-      await writeCachedLiveMatch(matchId, {
-        score: snapshot.score,
-        incidents: snapshot.incidents,
-        stats: snapshot.stats,
-        lineups: snapshot.lineups,
-      });
+      // Populate Redis from the durable merged record so a partial frame cannot hide previously stored data.
+      const merged=await db.collection<any>("matchDetails").findOne({matchId,provider:"sportsapi"},{projection:{score:1,incidents:1,stats:1,lineups:1}});
+      if(merged)await writeCachedLiveMatch(matchId,{score:merged.score??snapshot.score,incidents:merged.incidents??[],stats:merged.stats??[],lineups:merged.lineups??null});
 
       // 3. Trigger score engine if match is newly finished
       if ((snapshot.score.status === "FINISHED" && snapshot.score.home != null && snapshot.score.away != null) || (this.confirmedStatus.has(matchId) && this.scoredFinishedMatches.has(matchId) && snapshot.score.status !== "FINISHED")) {

@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import clsx from "clsx";
 import { twMerge } from "tailwind-merge";
 import { TeamCrest } from "./TeamCrest";
+import { PlayerPortrait } from "./PlayerPortrait";
 import { teamName } from "@/lib/football/team-names";
 
 function cn(...inputs: (string | undefined | null | false)[]) {
@@ -89,7 +90,7 @@ export function PitchLineup({ lineups, match, language, t, incidents }: LineupPr
             {currentTeam.substitutes.map((sub: Player) => (
               <div key={sub.id} className="flex w-12 shrink-0 flex-col items-center">
                 <div className="relative mb-1 flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-[#112a1e] shadow-sm">
-                  {sub.id && String(sub.id) !== "0" ? <img src={`/api/player-image/${sub.id}`} alt={sub.shortName || sub.name} className="h-full w-full rounded-full object-cover object-top" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span className="text-[10px] font-bold text-white/40">{sub.number || "?"}</span>}
+                  <PlayerPortrait id={sub.id} name={sub.shortName||sub.name} number={sub.number} className="h-full w-full"/>
                   {incidents.filter((incident: any) => incidentMatchesPlayer(incident, sub, isHome)).map((incident: any, index: number) => {
                     const incoming = incident.playerInName === sub.name || incident.playerInName === sub.shortName;
                     const kind = getIncidentKind(incident);
@@ -195,7 +196,7 @@ function PitchPlayer({ player, isHome, incidents, language, rowCount, teamColors
       {cards.length > 0 && <div className="absolute -bottom-1 -right-1 z-20 flex items-center gap-0.5 rounded-full border border-white/20 bg-[#07100c]/95 px-1 py-0.5 shadow-lg">{cards.map((card: any, index: number) => <span key={`card-${index}`} title={card.cardType || "card"} className={cn("h-3.5 w-2.5 rounded-[3px] border border-white/80 shadow-[0_2px_4px_rgba(0,0,0,0.8)]", card.cardType === "red" ? "bg-rose-500" : card.cardType === "yellow_red" ? "bg-gradient-to-b from-amber-300 to-rose-500" : "bg-amber-300")} />)}</div>}
 
       <div className="relative z-10 flex h-9 w-9 items-center justify-center overflow-visible rounded-full border-2 bg-[#07100c] p-0.5 shadow-[0_7px_16px_rgba(0,0,0,0.65)] transition-transform duration-200 group-hover:-translate-y-1 sm:h-11 sm:w-11" style={{ borderColor: teamColors.primary, boxShadow: `0 0 18px ${teamColors.primary}55` }}>
-        {player.id && String(player.id) !== "0" ? <img src={`/api/player-image/${player.id}`} alt={player.shortName || player.name} className="h-full w-full rounded-full object-cover object-top" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <span className={cn("text-sm font-black", isHome ? "text-[#b7ff4d]" : "text-white/80")}>{player.number || "?"}</span>}
+        <PlayerPortrait id={player.id} name={player.shortName||player.name} number={player.number} className="h-full w-full"/>
         {player.number && <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full border border-white/50 text-[7px] font-black leading-none" style={{ backgroundColor: teamColors.primary, color: teamColors.text }}>{player.number}</span>}
       </div>
 
