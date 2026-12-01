@@ -27,11 +27,14 @@ try {
     for(const mode of ["loaded","empty"]) {
       state=mode==="loaded"?populated:empty;
       await page.goto(url,{waitUntil:"domcontentloaded"});
-      const centre=page.getByTestId("match-centre");
-      const panel=page.getByTestId("match-centre-panel");
-      await centre.waitFor();
-      await page.waitForFunction(()=>document.querySelector('[data-testid="match-centre-panel"]')?.getAttribute("aria-busy")==="false");
-      await page.waitForFunction(lang=>document.querySelector('[data-testid="match-centre"]')?.getAttribute("lang")===lang,language);
+      // Next.js streaming can temporarily retain an inert/hidden server-rendered
+      // copy. Exercise the accessible region, never that hidden markup.
+      const centre=page.getByRole("region",{name:"Match Intelligence",exact:true});
+      const panel=centre.getByTestId("match-centre-panel");
+      await centre.and(page.locator('[lang="'+language+'"]')).waitFor({state:"visible"});
+      await panel.and(page.locator('[aria-busy="false"]')).waitFor({state:"visible"});
+      if(await centre.count()!==1 || await panel.count()!==1) throw new Error("Expected exactly one accessible match centre and panel");
+      if(await centre.getAttribute("lang")!==language) throw new Error("Unexpected match centre language");
       console.log("Checking "+width+"px "+language+" "+mode);
       for(const tab of tabs) {
         const button=centre.locator('[data-section="'+tab+'"]');
