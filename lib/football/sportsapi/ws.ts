@@ -23,7 +23,7 @@ export class SportsApiWebSocketManager {
       connected: this.ws !== null && this.ws.readyState === 1,
       activeSubscriptions: Array.from(this.activeSubscriptions),
       reconnectAttempts: this.reconnectAttempts,
-      lastFrameAt:this.lastFrameAt||null,
+      lastFrameAt:this.lastFrameAt?new Date(this.lastFrameAt):undefined,
       natsConnected:this.natsConnected,
       channels:Array.from(this.activeSubscriptions,channel=>({channel,...this.health.get(channel)})),
     };

@@ -46,7 +46,7 @@ export function scoreNumber(value:any,fallback:number|null):number|null {
 export function normalizeStats(input:any):LiveStatGroup[]{
   const d=input?.data??input;
   const source=d?.statistics??d?.periods??d?.groups??d;
-  const list=Array.isArray(source)?source:Array.isArray(source?.periods)?source.periods:Array.isArray(source?.groups)?source.groups:[];
+  const list:any[]=Array.isArray(source)?source:Array.isArray(source?.periods)?source.periods:Array.isArray(source?.groups)?source.groups:[];
   // ALL is the aggregate; do not sum or present three copies of the same stat.
   const all=list.find(x=>String(x?.period??"").toUpperCase()==="ALL");
   const groups=all?.groups??(list.every(x=>Array.isArray(x?.statisticsItems??x?.items))?list:[]);
