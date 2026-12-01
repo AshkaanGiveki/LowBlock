@@ -203,7 +203,7 @@ function reconcileScoreFromIncidents(snapshot: LiveMatchSnapshot, incidents: Liv
     .filter((incident) => incident.score && !incident.isPenaltyShootout)
     .sort((a, b) => a.time - b.time);
   const latestScore = withScore.at(-1)?.score;
-  if (latestScore) {
+  if (latestScore && snapshot.score.status !== "FINISHED") {
     snapshot.score.home = latestScore.home;
     snapshot.score.away = latestScore.away;
   }
@@ -212,7 +212,7 @@ function reconcileScoreFromIncidents(snapshot: LiveMatchSnapshot, incidents: Liv
     .filter((incident) => incident.type === "period")
     .map((incident) => String(incident.detail || "").toLowerCase());
   const latest=periodDetails.at(-1)??"";
-  if (/^(aet|ap|after extra time|after penalties|ended)$/.test(latest) || (/^(ft|full time)$/.test(latest) && snapshot.score.status === "FINISHED")) {
+  if (/^(aet|ap|after extra time|after penalties|ended)$/.test(latest) || (/^(ft|full time)$/.test(latest) && (snapshot.score.status === "FINISHED" || (latestScore && latestScore.home !== latestScore.away)))) {
     snapshot.score.status = "FINISHED";
     const finalIncident = incidents.filter(incident => incident.type === "period" && /\b(ft|aet|ap)\b|full time|ended/i.test(String(incident.detail ?? ""))).at(-1);
     if (finalIncident && Number.isFinite(finalIncident.time) && finalIncident.time > 0) snapshot.score.elapsed = finalIncident.time;
@@ -713,6 +713,12 @@ class MatchMonitorService {
         snapshot.score={...snapshot.score,status:current.status,home:current.homeGoals??null,away:current.awayGoals??null,elapsed:current.elapsed??null,penalties:{home:current.homePenaltyGoals??null,away:current.awayPenaltyGoals??null}};
         for(const key of Object.keys(updateFields))if(key!=="updatedAt")delete updateFields[key];
       }
+      // Keep canonical score/status if a detail-only frame arrives after restart.
+      if(!this.confirmedStatus.has(matchId)&&snapshot.score.status==="SCHEDULED"&&current.status!=="SCHEDULED"){
+        snapshot.score.status=current.status;
+        snapshot.score.home??=current.homeGoals??null;
+        snapshot.score.away??=current.awayGoals??null;
+      }
       if(Object.keys(updateFields).length>1)await db.collection("matches").updateOne(
         {...matchFilter,...(snapshot.score.status==="FINISHED"?{}:{status:{$nin:terminal}})},
         {$set:updateFields},
@@ -736,7 +742,10 @@ class MatchMonitorService {
         snapshot.lineups &&
         (snapshot.lineups.home.players.length > 0 || snapshot.lineups.away.players.length > 0)
       ) {
-        detailsUpdate.lineups = snapshot.lineups;
+        const prior=await db.collection<any>("matchDetails").findOne({matchId,provider:"sportsapi"},{projection:{lineups:1}});
+        const incoming=snapshot.lineups;
+        const previous=prior?.lineups as LiveLineups|undefined;
+        detailsUpdate.lineups={confirmed:incoming.confirmed||previous?.confirmed===true,home:incoming.home.players.length?incoming.home:previous?.home??incoming.home,away:incoming.away.players.length?incoming.away:previous?.away??incoming.away};
       }
       if (snapshot.odds && snapshot.odds.length > 0) {
         detailsUpdate.odds = snapshot.odds;

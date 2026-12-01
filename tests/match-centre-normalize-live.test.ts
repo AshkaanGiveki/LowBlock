@@ -5,7 +5,7 @@ describe("provider normalization",()=>{
   const input=JSON.parse('{"status":{"code":7},"status.type":"inprogress","homeScore.current":0,"__proto__.polluted":true}');
   const v=expandLiveDelta(input);expect(v.status).toEqual({code:7,type:"inprogress"});expect(v.homeScore.current).toBe(0);expect(({} as any).polluted).toBeUndefined();
   expect(canonicalLiveStatus(v)).toBe("LIVE");expect(canonicalLiveStatus({status:{type:"finished",code:120}})).toBe("FINISHED");
-  expect(canonicalLiveStatus({status:{description:"unrecognized"}})).toBeNull();expect(scoreNumber({current:0,display:4},null)).toBe(0);
+  expect(canonicalLiveStatus({status:{description:"unrecognized"}})).toBeNull();expect(scoreNumber({current:7,display:1,penalties:6},null)).toBe(1);expect(scoreNumber({current:0},null)).toBe(0);
  });
  it("keeps only aggregate statistics and accepts direct groups",()=>{
   const group={groupName:"General",statisticsItems:[{name:"Possession",home:"55%",away:"45%"},{name:"Shots",home:0,away:2}]};

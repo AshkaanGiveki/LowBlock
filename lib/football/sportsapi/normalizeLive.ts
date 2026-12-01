@@ -41,7 +41,7 @@ export function canonicalLiveStatus(event:any):string|null {
   return null;
 }
 export function scoreNumber(value:any,fallback:number|null):number|null {
-  return num(record(value)?value.current??value.display??value.normaltime:value)??fallback;
+  return num(record(value)?value.display??value.current??value.normaltime:value)??fallback;
 }
 export function normalizeStats(input:any):LiveStatGroup[]{
   const d=input?.data??input;
@@ -49,7 +49,8 @@ export function normalizeStats(input:any):LiveStatGroup[]{
   const list:any[]=Array.isArray(source)?source:Array.isArray(source?.periods)?source.periods:Array.isArray(source?.groups)?source.groups:[];
   // ALL is the aggregate; do not sum or present three copies of the same stat.
   const all=list.find(x=>String(x?.period??"").toUpperCase()==="ALL");
-  const groups=all?.groups??(list.every(x=>Array.isArray(x?.statisticsItems??x?.items))?list:[]);
+  const unlabeled=list.length===1&&!list[0]?.period&&Array.isArray(list[0]?.groups)?list[0].groups:null;
+  const groups=all?.groups??unlabeled??(list.every(x=>Array.isArray(x?.statisticsItems??x?.items))?list:[]);
   if(!Array.isArray(groups))return [];
   const valid=(v:any)=>typeof v==="number"&&Number.isFinite(v)||typeof v==="string"&&v.trim()!=="";
   return groups.slice(0,30).flatMap(g=>{

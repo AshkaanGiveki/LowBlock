@@ -26,13 +26,13 @@ describe("player and team image proxy routes", () => {
       expect(res2.status).toBe(404);
     });
 
-    it("fetches from Sofascore with custom Referer and returns image with 30-day cache", async () => {
-      const mockImageBuffer = new Uint8Array([137, 80, 78, 71]).buffer; // PNG magic bytes
+    it("serves a validated same-origin player portrait with bounded caching", async () => {
+      const mockImageBuffer = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]).buffer; // PNG signature
       global.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
         if (url.includes("img.sofascore.com/api/v1/player/331209/image")) {
-          // Check that proper headers are sent to bypass hotlink protection
           const headers = (init?.headers as Record<string, string>) || {};
-          expect(headers["Referer"]).toBe("https://www.sofascore.com/");
+          expect(headers["Referer"]).toBeUndefined();
+          expect(init?.redirect).toBe("error");
           return Promise.resolve(
             new Response(mockImageBuffer, {
               status: 200,
@@ -49,13 +49,18 @@ describe("player and team image proxy routes", () => {
 
       expect(res.status).toBe(200);
       expect(res.headers.get("Content-Type")).toBe("image/png");
-      expect(res.headers.get("Cache-Control")).toContain("public, max-age=2592000");
+      expect(res.headers.get("Cache-Control")).toContain("public, max-age=86400");
 
       const bytes = new Uint8Array(await res.arrayBuffer());
       expect(bytes[0]).toBe(137);
       expect(bytes[1]).toBe(80);
     });
 
+    it("rejects an HTML response masquerading as an image",async()=>{
+      global.fetch=vi.fn().mockResolvedValue(new Response("<html>Denied</html>",{status:200,headers:{"Content-Type":"image/png"}}));
+      const res=await getPlayerImage(new Request("http://localhost/api/player-image/999998"),{params:Promise.resolve({playerId:"999998"})});
+      expect(res.status).toBe(404);
+    });
     it("returns 404 with short cache when upstream player image is not found", async () => {
       global.fetch = vi.fn().mockResolvedValue(new Response(null, { status: 404 }));
 
@@ -64,7 +69,7 @@ describe("player and team image proxy routes", () => {
       });
 
       expect(res.status).toBe(404);
-      expect(res.headers.get("Cache-Control")).toBe("public, max-age=86400");
+      expect(res.headers.get("Cache-Control")).toBe("public, max-age=60");
     });
   });
 
