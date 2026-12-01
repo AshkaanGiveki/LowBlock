@@ -1,0 +1,5 @@
+# Match Centre UI redesign
+
+Shared by the match detail page and the match analytics drawer. Scope is presentation and cached polling lifecycle, not provider ingestion, scoring, production flags or REST quota. All seven existing sections are designed for real payloads and missing states. Form uses provider history only; local H2H meetings explicitly remain a separate partial archive. No player image endpoint or extra data requests were added. Formations require a valid provider formation and 11 players; otherwise use the roster. Provider order is used to render a schematic formation, not exact tracked coordinates. No invented statistics.
+
+Release checks: TypeScript, regression and integration CI, then real browser visual review at 320/390/768/1440 widths and both fa/en directions. Exercise all tabs with synthetic loaded/empty/stale/error states, one-sided lineups and confirmed/unconfirmed lineups, keyboard navigation and reduced motion. Verify match analytics drawer and full match page. Real provider delivery and deployment remain separate release gates.
