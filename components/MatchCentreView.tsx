@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { Activity, ArrowDownUp, BarChart3, CircleDot, Clock3, Flag, Info, Radio, Shield, Shirt, Swords, Trophy, Users, type LucideIcon } from "lucide-react";
 import { TeamCrest } from "@/components/TeamCrest";
 import { formatNumber } from "@/lib/text";
+import { teamName } from "@/lib/football/team-names";
 import { comparisonShares, eventMinute, formationRows, matchPhase } from "@/lib/football/intelligence/presentation";
 import type { MatchIntel, Section } from "@/components/MatchIntelligence";
 
@@ -25,7 +26,7 @@ const tabs: { id: Section; fa: string; en: string; icon: LucideIcon }[] = [
 const surface = "min-w-0 rounded-[1.35rem] border border-white/[.09] bg-[#101d17] shadow-[inset_0_1px_0_rgba(255,255,255,.025)]";
 const homeColor = "#63e6a5", awayColor = "#91bbf8";
 const num = (v: any, language: Lang) => v === null || v === undefined || v === "" ? "–" : typeof v === "number" && Number.isFinite(v) ? formatNumber(v,language,{maximumFractionDigits:2}) : typeof v === "string" ? v : "–";
-function name(team: Team, language: Lang) { return (language === "fa" ? team?.faName || team?.name : team?.name) || "–"; }
+function name(team: Team, language: Lang) { return teamName(language,team?.id??0,team?.name||"","sportsapi",team?.faName) || "–"; }
 function date(v: any, language: Lang, time = false) {
   if (!v || !Number.isFinite(new Date(v).getTime())) return "–";
   return new Intl.DateTimeFormat(language === "fa" ? "fa-IR" : "en-GB", {day:"numeric",month:"short",...(time ? {hour:"2-digit",minute:"2-digit"} as const : {})}).format(new Date(v));

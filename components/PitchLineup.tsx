@@ -55,19 +55,19 @@ export function PitchLineup({ lineups, match, language, t, incidents }: LineupPr
   const [activeSide, setActiveSide] = useState<"home" | "away">("home");
 
   if (!lineups || (!lineups.home?.players?.length && !lineups.away?.players?.length)) {
-    return <div className="rounded-[24px] border border-dashed border-[#1a382d] p-12 text-center text-sm text-white/40">{t("Lineups are not available yet.", "Lineups are not available yet.")}</div>;
+    return <div className="rounded-[24px] border border-dashed border-[#1a382d] p-12 text-center text-sm text-white/40">{t("ترکیب تیم‌ها هنوز در دسترس نیست.", "Lineups are not available yet.")}</div>;
   }
 
   const currentTeam = activeSide === "home" ? lineups.home : lineups.away;
   const isHome = activeSide === "home";
-  const homeName = teamName(language, match.homeTeam?.id, match.homeTeam?.name, undefined, match.homeTeam?.faName);
-  const awayName = teamName(language, match.awayTeam?.id, match.awayTeam?.name, undefined, match.awayTeam?.faName);
+  const homeName = teamName(language, match.homeTeam?.id, match.homeTeam?.name, match.provider, match.homeTeam?.faName);
+  const awayName = teamName(language, match.awayTeam?.id, match.awayTeam?.name, match.provider, match.awayTeam?.faName);
 
   return (
     <div className="space-y-4">
       <div className="mb-2 flex rounded-xl border border-white/5 bg-black/40 p-1">
-        <TeamTab active={isHome} onClick={() => setActiveSide("home")} crest={<TeamCrest name={homeName} logo={match.homeTeam.logoUrl || match.homeTeam.logo} className="h-5 w-5 object-contain" />} name={homeName} />
-        <TeamTab active={!isHome} onClick={() => setActiveSide("away")} crest={<TeamCrest name={awayName} logo={match.awayTeam.logoUrl || match.awayTeam.logo} className="h-5 w-5 object-contain" />} name={awayName} />
+        <TeamTab active={isHome} onClick={() => setActiveSide("home")} crest={<TeamCrest name={homeName} logo={match.homeTeam.logoUrl || match.homeTeam.logo} className="!h-6 !w-6 shrink-0 object-contain" />} name={homeName} />
+        <TeamTab active={!isHome} onClick={() => setActiveSide("away")} crest={<TeamCrest name={awayName} logo={match.awayTeam.logoUrl || match.awayTeam.logo} className="!h-6 !w-6 shrink-0 object-contain" />} name={awayName} />
       </div>
 
       <div className="relative isolate w-full overflow-hidden rounded-[30px] border border-white/10 bg-[#050807] px-1 py-3 shadow-[0_24px_80px_rgba(0,0,0,0.58)] sm:px-3 sm:py-5">
@@ -80,12 +80,12 @@ export function PitchLineup({ lineups, match, language, t, incidents }: LineupPr
             </motion.div>
           </AnimatePresence>
         </div>
-        <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 text-[8px] font-black uppercase tracking-[0.35em] text-white/30">{isHome ? "Home formation" : "Away formation"}</div>
+        <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 text-[8px] font-black uppercase tracking-[0.35em] text-white/30">{isHome ? t("چیدمان میزبان","Home formation") : t("چیدمان مهمان","Away formation")}</div>
       </div>
 
       {currentTeam?.substitutes?.length > 0 && (
         <div className="mt-4">
-          <div className="mb-2 px-2 text-xs font-bold uppercase tracking-wider text-white/50">{t("Substitutes", "Substitutes")}</div>
+          <div className="mb-2 px-2 text-xs font-bold uppercase tracking-wider text-white/50">{t("بازیکنان ذخیره", "Substitutes")}</div>
           <div className="no-scrollbar flex gap-4 overflow-x-auto px-2 pb-2">
             {currentTeam.substitutes.map((sub: Player) => (
               <div key={sub.id} className="flex w-12 shrink-0 flex-col items-center">
@@ -108,7 +108,7 @@ export function PitchLineup({ lineups, match, language, t, incidents }: LineupPr
 }
 
 function TeamTab({ active, onClick, crest, name }: { active: boolean; onClick: () => void; crest: React.ReactNode; name: string }) {
-  return <button type="button" onClick={onClick} className={cn("flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-xs font-bold transition-all", active ? "border border-[#10b981]/30 bg-[#10b981]/20 text-[#10b981] shadow-sm" : "text-white/40 hover:text-white")}>{crest}{name}</button>;
+  return <button type="button" aria-pressed={active} onClick={onClick} className={cn("flex min-w-0 flex-1 items-center justify-center gap-2 rounded-lg px-2 py-2 text-xs font-bold transition-all", active ? "border border-[#10b981]/30 bg-[#10b981]/20 text-[#10b981] shadow-sm" : "text-white/40 hover:text-white")}>{crest}<span className="min-w-0 truncate">{name}</span></button>;
 }
 
 function renderPitchRows(team: any, isHome: boolean, incidents: any[], language: string, teamColors: TeamColors) {

@@ -2,6 +2,7 @@ import { WOMENS_FIXTURE_MONGO_EXCLUSIONS } from "@/lib/football/fixtureEligibili
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db/mongo";
+import { hydrateMatchTeams } from "./matchTeams";
 import { readCachedLiveMatch } from "@/lib/football/intelligence/liveCache";
 
 
@@ -38,6 +39,7 @@ export async function readMatchIntelligence(
       readCachedLiveMatch(matchId),
     ]);
     if (!match || (requestedProvider && match.provider !== requestedProvider)) return NextResponse.json({ error: "Match not found" }, { status: 404 });
+    await hydrateMatchTeams(db,match);
     const details = match.provider === "sportsapi" && cachedLive
       ? cachedLive
       : match.provider === "sportsapi"
