@@ -29,6 +29,8 @@ export type MatchIntel = {
     standings?: Array<any>;
     standingsVerified?: boolean;
     standingsUpdatedAt?: string;
+    standingsKind?: "LEAGUE" | "TOURNAMENT" | "INTERNATIONAL";
+    standingType?: "league" | "mixed" | "cup_or_groups";
   } | null;
   availability: Record<string, boolean>;
   source?: { form?: string; h2h?: string; live?: string };

@@ -258,7 +258,7 @@ export function HeadToHead({duel, meetings, ctx}: {duel?: History["duel"]; meeti
   </div>;
 }
 
-export function Standings({rows,updatedAt,ctx}: {rows: any[]; updatedAt?: string; ctx: Context}) {
+export function Standings({rows,updatedAt,standingType,ctx}: {rows: any[]; updatedAt?: string; standingType?: "league" | "mixed" | "cup_or_groups"; ctx: Context}) {
   const {t, language} = ctx;
   if (!rows.length) return <Empty icon={Trophy} title={t("جدول رسمی در دسترس نیست","Official standings unavailable")} />;
   const columns = [

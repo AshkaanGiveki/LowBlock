@@ -39,7 +39,7 @@ export async function readMatchIntelligence(
         } },
       ),
       db.collection<any>("footballMatchIntelligence")
-        .find({ _id: { $in: [preferredProvider + ":" + matchId] } }, { projection: { provider: 1, local: 1, h2h: 1, providerHistory: 1, standings: 1, standingsVerified: 1, standingsUpdatedAt: 1, localUpdatedAt: 1 } })
+        .find({ _id: { $in: [preferredProvider + ":" + matchId] } }, { projection: { provider: 1, local: 1, h2h: 1, providerHistory: 1, standings: 1, standingsVerified: 1, standingsUpdatedAt: 1, standingsKind: 1, standingType: 1, localUpdatedAt: 1 } })
         .limit(2).toArray(),
       preferredProvider==="sportsapi"
         ? db.collection<any>("matchDetails").findOne(

@@ -52,11 +52,11 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
   const phase = matchPhase(status);
   const age = live?.updatedAt ? Date.now() - new Date(live.updatedAt).getTime() : null;
   const stale = phase === "live" && (age === null || !Number.isFinite(age) || age > 120_000);
-  const scoreHome = match?.homeGoals;
-  const scoreAway = match?.awayGoals;
-  const penHome = match?.homePenaltyGoals;
-  const penAway = match?.awayPenaltyGoals;
-  const elapsed = liveMatchMinute(status, match?.elapsed);
+  const scoreHome = live?.score?.home ?? match?.homeGoals;
+  const scoreAway = live?.score?.away ?? match?.awayGoals;
+  const penHome = live?.score?.penalties?.home ?? match?.homePenaltyGoals;
+  const penAway = live?.score?.penalties?.away ?? match?.awayPenaltyGoals;
+  const elapsed = liveMatchMinute(status, live?.score?.elapsed ?? match?.elapsed);
   const statusLabel = phase === "finished" ? t("پایان مسابقه", "Full time")
     : phase === "other" ? status === "POSTPONED" ? t("به تعویق افتاده", "Postponed") : t("مسابقه متوقف شده", "Match unavailable")
     : phase === "live" ? ["PAUSED", "HT", "BREAK"].includes(status) ? t("وقفه", "Break") : status === "SUSPENDED" ? t("متوقف", "Suspended") : t("زنده", "Live")
@@ -98,7 +98,7 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
       content = <FixturesForm form={provider?.form} ctx={ctx} />;
       break;
     case "standings":
-      content = <Standings rows={standings} updatedAt={info?.historical?.standingsUpdatedAt} ctx={ctx} />;
+      content = <Standings rows={standings} updatedAt={info?.historical?.standingsUpdatedAt} standingType={info?.historical?.standingType} ctx={ctx} />;
       break;
   }
 

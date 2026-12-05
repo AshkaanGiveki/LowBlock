@@ -1,6 +1,7 @@
 import { WOMENS_FIXTURE_MONGO_EXCLUSIONS } from "@/lib/football/fixtureEligibility";
 import type { Db } from "mongodb";
 import { COMPETITION_MAPPINGS } from "@/lib/football/competitionMapping";
+import { getLeague } from "@/lib/football/leagues";
 import { fetchSportsApi } from "@/lib/football/sportsapi/rest";
 
 export type VerifiedStandingRow = {
@@ -62,8 +63,8 @@ export function parseProviderStandings(response: unknown): VerifiedStandingRow[]
 }
 
 /**
- * Worker-only daily staging opt-in, at most THREE standings REST lookups
- * before the shared 60/day atomic reservation boundary. No browser calls.
+ * Worker-only daily staging opt-in for every mapped competition represented
+ * in the yesterday/today/tomorrow fixture window. No browser calls.
  * This stays disabled until the account's actual response is validated.
  */
 export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
@@ -71,15 +72,17 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
     return { enabled: false, requests: 0, updated: 0 };
   }
   const today = now.toISOString().slice(0, 10);
+  const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
+  const dayEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 2));
   const upcoming = await db.collection<any>("matches").find(
     {
       provider: "sportsapi",
       duplicateOf: { $exists: false }, rawApiResponse: { $exists: true }, $nor: [{ leagueCode: "TR_SC", "rawApiResponse.league.id": 207 }, ...WOMENS_FIXTURE_MONGO_EXCLUSIONS],
-      kickoffAt: { $gte: new Date(now.getTime() - 6 * 60 * 60_000), $lte: new Date(now.getTime() + 24 * 60 * 60_000) },
+      kickoffAt: { $gte: dayStart, $lt: dayEnd },
     },
     { projection: { leagueCode: 1, seasonStartYear: 1 } },
   ).limit(100).toArray();
-  const eligible = new Set(["GB1", "ES1", "L1", "IT1", "FR1"]);
+  const eligible = new Set(COMPETITION_MAPPINGS.map((entry) => entry.code));
   const byLeague = new Map<string, number>();
   for (const match of upcoming) {
     if (eligible.has(match.leagueCode) && Number.isInteger(match.seasonStartYear)) {
@@ -89,7 +92,7 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
   let requests = 0;
   let updated = 0;
   const runs = db.collection<any>("standingsSyncRuns");
-  for (const [leagueCode, seasonYear] of [...byLeague].slice(0, 3)) {
+  for (const [leagueCode, seasonYear] of byLeague) {
     const mapping = COMPETITION_MAPPINGS.find((entry) => entry.code === leagueCode);
     if (!mapping) continue;
     const season = await db.collection<any>("sportsApiSeasons").findOne({ tournamentId: mapping.sportsApiUniqueTournamentId });
@@ -114,7 +117,17 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
     }
     await db.collection<any>("leagueStandings").updateOne(
       { _id: "sportsapi:" + leagueCode + ":" + seasonYear },
-      { $set: { rows, verified: true, provider: "sportsapi", leagueCode, seasonStartYear: seasonYear, source: "sportsapi-official", updatedAt: new Date() } },
+      { $set: {
+        rows,
+        verified: true,
+        provider: "sportsapi",
+        leagueCode,
+        seasonStartYear: seasonYear,
+        competitionKind: getLeague(leagueCode)?.kind ?? "TOURNAMENT",
+        standingType: getLeague(leagueCode)?.kind === "LEAGUE" ? "league" : leagueCode === "UCL" ? "mixed" : "cup_or_groups",
+        source: "sportsapi-official",
+        updatedAt: new Date(),
+      } },
       { upsert: true },
     );
     await runs.updateOne({ _id: dailyKey }, { $set: { status: "OK", rows: rows.length, finishedAt: new Date() } });

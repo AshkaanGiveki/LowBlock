@@ -123,7 +123,7 @@ export async function refreshLocalMatchIntelligence(db: Db, now = new Date()) {
     .map((match) => match.provider + ":" + match.leagueCode + ":" + match.seasonStartYear))];
   const standings = keys.length ? await db.collection<any>("leagueStandings")
     .find({ _id: { $in: keys }, verified: true, updatedAt: { $gte: new Date(now.getTime() - 48 * 60 * 60_000) } })
-    .project({ _id: 1, rows: 1, updatedAt: 1 }).toArray() : [];
+    .project({ _id: 1, rows: 1, updatedAt: 1, competitionKind: 1, standingType: 1 }).toArray() : [];
   const tableByKey = new Map(standings.map((row) => [row._id, row]));
   // Four at a time bounds the database load even on a busy matchday.
   let updated = 0;
@@ -142,7 +142,7 @@ export async function refreshLocalMatchIntelligence(db: Db, now = new Date()) {
           $set: {
             local, localUpdatedAt: now, provider: match.provider, matchId: String(match.providerMatchId),
             standingsVerified: Boolean(table),
-            ...(table ? { standings: table.rows, standingsUpdatedAt: table.updatedAt } : {}),
+            ...(table ? { standings: table.rows, standingsUpdatedAt: table.updatedAt, standingsKind: table.competitionKind, standingType: table.standingType } : {}),
           },
           $setOnInsert: { createdAt: now },
         },
