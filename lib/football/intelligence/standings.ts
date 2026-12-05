@@ -97,6 +97,10 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
     const mapping = COMPETITION_MAPPINGS.find((entry) => entry.code === leagueCode);
     if (!mapping) continue;
     let season = await db.collection<any>("sportsApiSeasons").findOne({ tournamentId: mapping.sportsApiUniqueTournamentId });
+    const cachedSeasonStart = Number(String(season?.year ?? "").split("/")[0]);
+    if (season?.id && cachedSeasonStart !== seasonYear && cachedSeasonStart !== seasonYear % 100) {
+      season = null;
+    }
     // A fresh deployment may not have the season cache yet. Resolve it once
     // from the provider rather than silently skipping the competition.
     if (!season?.id) {
