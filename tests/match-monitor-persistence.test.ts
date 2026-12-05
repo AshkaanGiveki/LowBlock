@@ -13,10 +13,12 @@ import { getMatchMonitorService } from "@/lib/football/sportsapi/matchMonitor";
 
 describe("WebSocket snapshot persistence", () => {
   const persisted: Array<any> = [];
+  const canonicalWrites:Array<any>=[];
 
   beforeEach(() => {
     vi.useFakeTimers({ now: new Date("2026-11-15T12:00:00.000Z") });
     persisted.length = 0;
+    canonicalWrites.length=0;
     mockGetDb.mockReset();
     mockCacheWrite.mockClear();
     mockScoring.mockClear();
@@ -25,6 +27,7 @@ describe("WebSocket snapshot persistence", () => {
         findOne: async () => name === "matches" ? {status:"LIVE",homeGoals:1,awayGoals:0} : persisted.at(-1) ?? null,
         updateOne: async (_filter: unknown, update: any) => {
           if (name === "matchDetails") persisted.push(structuredClone(update.$set));
+          if(name==="matches")canonicalWrites.push(structuredClone(update.$set));
           return { matchedCount: 1, modifiedCount: 1 };
         },
       }),
@@ -59,4 +62,19 @@ describe("WebSocket snapshot persistence", () => {
     expect(mockScoring).toHaveBeenCalledTimes(1);
     expect(mockScoring).toHaveBeenCalledWith(id);
   });
+  it("does not let a later lineup-only frame rewrite a final score",async()=>{
+    const monitor=getMatchMonitorService();
+    const id="994402";
+    monitor.handleWsMessage("match:"+id,{data:{status:{type:"finished"},homeScore:{current:2},awayScore:{current:1}}});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(canonicalWrites).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(5100);
+    monitor.handleWsMessage("match:"+id+":lineups",{type:"snapshot",data:{confirmed:true,home:{players:[{player:{id:1,name:"A"},substitute:false}]},away:{players:[{player:{id:2,name:"B"},substitute:false}]}}});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(canonicalWrites).toHaveLength(1);
+    expect(persisted.at(-1)?.score).toBeUndefined();
+    expect(persisted.at(-1)?.lineups?.home?.players).toHaveLength(1);
+    expect(mockScoring).toHaveBeenCalledTimes(1);
+  });
+
 });

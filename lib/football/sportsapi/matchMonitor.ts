@@ -225,6 +225,7 @@ function reconcileScoreFromIncidents(snapshot: LiveMatchSnapshot, incidents: Liv
 class MatchMonitorService {
   private snapshots = new Map<string, LiveMatchSnapshot>();
   private pendingArchive = new Map<string,Map<ArchiveChannel,PendingArchive>>();
+  private pendingScore = new Map<string,object>();
 
   private markArchive(id:string,kind:ArchiveChannel,raw:unknown,value:PendingArchive["value"],fullSnapshot=false){
     let pending=this.pendingArchive.get(id);
@@ -290,7 +291,7 @@ class MatchMonitorService {
     for (const [id] of this.snapshots) {
       if (this.snapshots.size <= 192) break;
       if (active.has(`match:${id}`) || this.listeners.has(id) ||
-          this.persistInFlight.has(id) || this.persistTimers.has(id) || this.pendingArchive.has(id)) continue;
+          this.persistInFlight.has(id) || this.persistTimers.has(id) || this.pendingArchive.has(id) || this.pendingScore.has(id)) continue;
       this.snapshots.delete(id);
       this.lastDbSync.delete(id);
       this.scoredFinishedMatches.delete(id);
@@ -567,6 +568,8 @@ class MatchMonitorService {
     }
 
     // Notify listeners (UI drawers)
+    // Rich lineup/statistics frames are never authority for a canonical score.
+    if(!subType || subType==="incidents")this.pendingScore.set(matchId,{});
     this.broadcast(matchId, snapshot);
 
     // Persist to MongoDB debounced
@@ -634,6 +637,7 @@ class MatchMonitorService {
         if (snap.score.status === "SCHEDULED") snap.score.elapsed = null;
         else snap.score.elapsed = providerElapsed(ev) ?? snap.score.elapsed;
 
+        this.pendingScore.set(matchId,{});
         this.broadcast(matchId, snap);
         this.persistMatchState(matchId, snap);
       }
@@ -695,6 +699,7 @@ class MatchMonitorService {
   private async persistMatchStateInternal(matchId: string, snapshot: LiveMatchSnapshot) {
     if (!isSportsApiRealtimeEnabled()) return;
     const pending=new Map(this.pendingArchive.get(matchId));
+    const scoreToken=this.pendingScore.get(matchId);
     try {
       const db = await getDb();
 
@@ -733,7 +738,7 @@ class MatchMonitorService {
         snapshot.score.home??=current.homeGoals??null;
         snapshot.score.away??=current.awayGoals??null;
       }
-      if(Object.keys(updateFields).length>1)await db.collection("matches").updateOne(
+      if(scoreToken&&Object.keys(updateFields).length>1)await db.collection("matches").updateOne(
         {...matchFilter,...(snapshot.score.status==="FINISHED"?{}:{status:{$nin:terminal}})},
         {$set:updateFields},
       );
@@ -742,10 +747,10 @@ class MatchMonitorService {
       const detailsUpdate: any = {
         matchId,
         provider: "sportsapi",
-        ...(this.confirmedStatus.has(matchId) || snapshot.score.status === "FINISHED" || snapshot.score.home != null || snapshot.score.away != null ? { score: snapshot.score } : {}),
+        ...(scoreToken&&(this.confirmedStatus.has(matchId) || snapshot.score.status === "FINISHED" || snapshot.score.home != null || snapshot.score.away != null) ? { score: snapshot.score } : {}),
         updatedAt: new Date(),
       };
-      for(const [key,value] of Object.entries(snapshot.rawProviderPayload??{}))if(["score","liveScores"].includes(key))detailsUpdate["rawProviderPayload."+key]=value;
+      for(const [key,value] of Object.entries(snapshot.rawProviderPayload??{}))if(scoreToken&&["score","liveScores"].includes(key))detailsUpdate["rawProviderPayload."+key]=value;
       // Save only channels with newly accepted data. In-memory values from
       // before a restart or recovery cannot rewrite unrelated archived fields.
       const prior=pending.size?await db.collection<any>("matchDetails").findOne({matchId,provider:"sportsapi"},{projection:{incidents:1,stats:1,lineups:1}}):null;
@@ -769,6 +774,7 @@ class MatchMonitorService {
         { upsert: true },
       );
 
+      if(scoreToken&&this.pendingScore.get(matchId)===scoreToken)this.pendingScore.delete(matchId);
       const remaining=this.pendingArchive.get(matchId);
       if(remaining){for(const [kind,entry] of pending)if(remaining.get(kind)===entry)remaining.delete(kind);if(!remaining.size)this.pendingArchive.delete(matchId)}
       // Populate Redis from the durable merged record so a partial frame cannot hide previously stored data.
@@ -776,7 +782,7 @@ class MatchMonitorService {
       if(merged)await writeCachedLiveMatch(matchId,{score:merged.score??snapshot.score,incidents:merged.incidents??[],stats:merged.stats??[],lineups:merged.lineups??null});
 
       // 3. Trigger score engine if match is newly finished
-      if ((snapshot.score.status === "FINISHED" && snapshot.score.home != null && snapshot.score.away != null) || (this.confirmedStatus.has(matchId) && this.scoredFinishedMatches.has(matchId) && snapshot.score.status !== "FINISHED")) {
+      if (scoreToken&&((snapshot.score.status === "FINISHED" && snapshot.score.home != null && snapshot.score.away != null) || (this.confirmedStatus.has(matchId) && this.scoredFinishedMatches.has(matchId) && snapshot.score.status !== "FINISHED"))) {
         const fingerprint = JSON.stringify([snapshot.score.status, snapshot.score.home, snapshot.score.away, snapshot.score.penalties ?? null]);
         if (this.scoredFinishedMatches.get(matchId) !== fingerprint) {
           const { queueFinishedMatchScoring } = await import("./scoringBatch");
