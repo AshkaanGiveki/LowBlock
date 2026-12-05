@@ -91,9 +91,10 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
     const kickoffYear = kickoff && Number.isFinite(kickoff.getTime()) ? kickoff.getUTCFullYear() : null;
     // Imported match snapshots may omit seasonStartYear. European seasons
     // begin in July, so derive the season start from kickoff as a safe fallback.
-    const seasonYear = Number.isInteger(match.seasonStartYear)
-      ? match.seasonStartYear
-      : kickoffYear == null ? null : kickoff.getUTCMonth() >= 6 ? kickoffYear : kickoffYear - 1;
+    const derivedSeasonYear = kickoff == null || kickoffYear == null
+      ? null
+      : kickoff.getUTCMonth() >= 6 ? kickoffYear : kickoffYear - 1;
+    const seasonYear = Number.isInteger(match.seasonStartYear) ? match.seasonStartYear : derivedSeasonYear;
     if (seasonYear != null) byLeague.set(match.leagueCode, seasonYear);
   }
   let requests = 0;
