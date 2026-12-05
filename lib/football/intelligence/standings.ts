@@ -137,7 +137,7 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
     }
     const seasonStart = Number(String(season?.year ?? "").split("/")[0]);
     if (!season?.id || (seasonStart !== seasonYear && seasonStart !== seasonYear % 100)) continue;
-    const dailyKey = today + ":" + leagueCode;
+    const dailyKey = today + ":v2:" + leagueCode;
     // One attempt per league/day even if the provider times out.
     const reservation = await runs.updateOne(
       { _id: dailyKey },
