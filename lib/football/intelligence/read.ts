@@ -4,13 +4,14 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db/mongo";
 import { hydrateMatchTeams } from "./matchTeams";
 import { matchElapsed } from "../sportsapi/minute";
+import { fetchLineupsSnapshot } from "../sportsapi/lineupFallback";
 
 
 /**
  * Read-only football intelligence: a single DB-backed request for the match
  * overview, historical insights and persisted realtime details.
- * Never contacts a football provider and never starts a WebSocket per viewer.
- * Missing data stays unavailable rather than being fabricated.
+ * Live fields are cache-backed. A missing pre-match lineup may use one bounded
+ * provider WebSocket recovery request; no metered REST request is made.
  */
 export async function readMatchIntelligence(
   request: Request,
@@ -51,7 +52,24 @@ export async function readMatchIntelligence(
     await hydrateMatchTeams(db,match);
     // Mongo is authoritative for all detail fields. A partial or expired Redis
     // snapshot must never hide an archived lineup, statistic or incident.
-    const details = match.provider === "sportsapi" ? durableDetails : null;
+    let details = match.provider === "sportsapi" ? durableDetails : null;
+
+    // The dedicated worker normally archives this channel. Recover a missing
+    // pre-match snapshot over the provider WebSocket so serverless deployments
+    // do not show an empty lineup when the worker lease is temporarily absent.
+    const kickoffAt = new Date(match.kickoffAt).getTime();
+    const lineupWindow = kickoffAt >= Date.now() - 3 * 60 * 60_000 && kickoffAt <= Date.now() + 6 * 60 * 60_000;
+    if (match.provider === "sportsapi" && lineupWindow && !details?.lineups?.home?.players?.length && !details?.lineups?.away?.players?.length) {
+      const lineups = await fetchLineupsSnapshot(matchId);
+      if (lineups) {
+        details = { ...(details ?? { provider: "sportsapi", matchId }), lineups, updatedAt: new Date() };
+        await db.collection<any>("matchDetails").updateOne(
+          { provider: "sportsapi", matchId },
+          { $set: { provider: "sportsapi", matchId, lineups, updatedAt: new Date() } },
+          { upsert: true },
+        );
+      }
+    }
 
     // Provider IDs are not interchangeable. SportsAPI snapshots must never be
     // attached to an API-Football fixture with a coincidentally equal ID.

@@ -8,8 +8,12 @@ let refreshTimer: NodeJS.Timeout | null = null;
 let syncInFlight: Promise<void> | null = null;
 const managedChannels = new Set<string>();
 const finalReplayAt=new Map<string,number>();
-const MAX_TRACKED_MATCHES = 32;
-const LIVE_WINDOW_BEFORE_MS = 3 * 60 * 60_000;
+const MAX_TRACKED_MATCHES = 64;
+// Lineups are published before kickoff and are the most commonly requested
+// rich channel. Keep a wider pre-match lineup watchlist than the score/stats
+// watchlist so a busy fixture slate does not evict upcoming matches.
+const MAX_LINEUP_TRACKED_MATCHES = 160;
+const LIVE_WINDOW_BEFORE_MS = 6 * 60 * 60_000;
 const LIVE_WINDOW_AFTER_MS = 5 * 60 * 60_000;
 
 export function isSportsApiBackgroundServiceRunning(): boolean {
@@ -40,12 +44,13 @@ async function performActiveMatchSubscriptionSync(): Promise<void> {
       })
       .project({ providerMatchId: 1, status: 1, kickoffAt: 1 })
       .sort({ kickoffAt: 1 })
-      .limit(160)
+      .limit(MAX_LINEUP_TRACKED_MATCHES)
       .toArray();
     // Prefer genuinely active fixtures and just-started matches over distant kickoff or stale LIVE rows.
     const priority=(m:any)=>{const delta=new Date(m.kickoffAt).getTime()-now;return delta<=0&&delta>=-150*60000?0:delta>0?1:2};
     matches.sort((a,b)=>priority(a)-priority(b)||Math.abs(new Date(a.kickoffAt).getTime()-now)-Math.abs(new Date(b.kickoffAt).getTime()-now));
-    matches.splice(MAX_TRACKED_MATCHES);
+    const lineupMatches = matches.slice(0, MAX_LINEUP_TRACKED_MATCHES);
+    const trackedMatches = matches.slice(0, MAX_TRACKED_MATCHES);
 
     if (!isSportsApiRealtimeEnabled()) return;
     const ws = getSportsApiWsManager();
@@ -56,7 +61,7 @@ async function performActiveMatchSubscriptionSync(): Promise<void> {
     ws.subscribeToChannel("live-scores:football");
 
     const desired = new Set<string>();
-    for (const m of matches) {
+    for (const m of trackedMatches) {
       const matchId = String(m.providerMatchId ?? "");
       if (!matchId) continue;
       desired.add(`match:${matchId}`);
@@ -65,11 +70,15 @@ async function performActiveMatchSubscriptionSync(): Promise<void> {
       desired.add(`match:${matchId}:lineups`);
       // No odds channels. LowBlock is a points-based prediction game.
     }
+    for (const m of lineupMatches) {
+      const matchId = String(m.providerMatchId ?? "");
+      if (/^\d+$/.test(matchId)) desired.add(`match:${matchId}:lineups`);
+    }
     // A finished fixture may have missed its last lineup/statistics snapshot.
     // Use only spare capacity, within the same total fixture/channel bound.
     // Retry missing rich channels once after finalization; no REST requests.
     for(const [channel,at] of finalReplayAt)if(now-at>LIVE_WINDOW_AFTER_MS)finalReplayAt.delete(channel);
-    const spare=MAX_TRACKED_MATCHES-matches.length;
+    const spare=MAX_TRACKED_MATCHES-trackedMatches.length;
     if(spare>0){
       const finals=await db.collection<any>("matches").find({
         provider:"sportsapi",duplicateOf:{$exists:false},rawApiResponse:{$exists:true},

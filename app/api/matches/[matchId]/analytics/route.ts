@@ -8,6 +8,7 @@ import { isPredictionLocked } from "@/lib/domain/predictionLock";
 import { getDefendingChampionUserId } from "@/lib/awards/defendingChampion";
 import { hydrateMatchTeams } from "@/lib/football/intelligence/matchTeams";
 import { matchElapsed } from "@/lib/football/sportsapi/minute";
+import { fetchLineupsSnapshot } from "@/lib/football/sportsapi/lineupFallback";
 
 export const dynamic = "force-dynamic";
 
@@ -60,14 +61,27 @@ export async function GET(
       );
   }
 
-  // This request is strictly read-only. Never connect or subscribe to the
-  // upstream provider when someone opens the match drawer.
-  const persistedDetails = match.provider === "sportsapi"
+  // This request is read-only. A missing pre-match lineup may use the bounded
+  // WebSocket recovery path; all other live fields remain cache-backed.
+  let persistedDetails = match.provider === "sportsapi"
     ? await db.collection<any>("matchDetails").findOne(
         { matchId, provider: "sportsapi" },
         { projection: { score: 1, incidents: 1, stats: 1, lineups: 1, updatedAt: 1 } },
       )
     : null;
+  const kickoffAt = new Date(match.kickoffAt).getTime();
+  const lineupWindow = kickoffAt >= Date.now() - 3 * 60 * 60_000 && kickoffAt <= Date.now() + 6 * 60 * 60_000;
+  if (match.provider === "sportsapi" && lineupWindow && !persistedDetails?.lineups?.home?.players?.length && !persistedDetails?.lineups?.away?.players?.length) {
+    const lineups = await fetchLineupsSnapshot(matchId);
+    if (lineups) {
+      persistedDetails = { ...(persistedDetails ?? { provider: "sportsapi", matchId }), lineups, updatedAt: new Date() };
+      await db.collection<any>("matchDetails").updateOne(
+        { provider: "sportsapi", matchId },
+        { $set: { provider: "sportsapi", matchId, lineups, updatedAt: new Date() } },
+        { upsert: true },
+      );
+    }
+  }
   const latestElapsed = matchElapsed(match, persistedDetails?.score);
   const liveDetails = persistedDetails ? {
     matchId,
