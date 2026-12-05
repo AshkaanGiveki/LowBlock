@@ -86,9 +86,15 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
   const eligible = new Set(COMPETITION_MAPPINGS.map((entry) => entry.code));
   const byLeague = new Map<string, number>();
   for (const match of upcoming) {
-    if (eligible.has(match.leagueCode) && Number.isInteger(match.seasonStartYear)) {
-      byLeague.set(match.leagueCode, match.seasonStartYear);
-    }
+    if (!eligible.has(match.leagueCode)) continue;
+    const kickoff = match.kickoffAt ? new Date(match.kickoffAt) : null;
+    const kickoffYear = kickoff && Number.isFinite(kickoff.getTime()) ? kickoff.getUTCFullYear() : null;
+    // Imported match snapshots may omit seasonStartYear. European seasons
+    // begin in July, so derive the season start from kickoff as a safe fallback.
+    const seasonYear = Number.isInteger(match.seasonStartYear)
+      ? match.seasonStartYear
+      : kickoffYear == null ? null : kickoff.getUTCMonth() >= 6 ? kickoffYear : kickoffYear - 1;
+    if (seasonYear != null) byLeague.set(match.leagueCode, seasonYear);
   }
   let requests = 0;
   let updated = 0;
