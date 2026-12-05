@@ -13,7 +13,7 @@ function playerPortraitDirectory():string {
   return process.env.LOWBLOCK_PLAYER_PORTRAIT_DIR || path.join(process.cwd(),"assets","team-logos","player-portraits");
 }
 function missing(status=404) {
-  return new NextResponse(null,{status,headers:{"Cache-Control":"public, max-age=60","X-Content-Type-Options":"nosniff"}});
+  return new NextResponse(null,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 }
 export async function GET(request:Request,{params}:{params:Promise<{playerId:string}>}) {
   const id=(await params).playerId.replace(/\.png$/i,"");

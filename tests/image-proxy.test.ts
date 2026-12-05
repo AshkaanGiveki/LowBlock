@@ -51,7 +51,12 @@ describe("player and team image proxy routes", () => {
         expect((await getPlayerImage(req,{params:Promise.resolve({playerId:"999998"})})).status).toBe(404);
         const missing=await getPlayerImage(req,{params:Promise.resolve({playerId:"999999"})});
         expect(missing.status).toBe(404);
-        expect(missing.headers.get("Cache-Control")).toBe("public, max-age=60");
+        expect(missing.headers.get("Cache-Control")).toBe("no-store");
+        // A later scheduled import can satisfy a former cache miss without any provider request.
+        await writeFile(path.join(dir,"999999.webp"),bytes);
+        const recovered=await getPlayerImage(new Request("http://localhost/api/player-image/999999?retry=1"),{params:Promise.resolve({playerId:"999999"})});
+        expect(recovered.status).toBe(200);
+        expect(Buffer.from(await recovered.arrayBuffer())).toEqual(bytes);
         expect(global.fetch).not.toHaveBeenCalled();
       }finally{
         if(previous===undefined)delete process.env.LOWBLOCK_PLAYER_PORTRAIT_DIR;
