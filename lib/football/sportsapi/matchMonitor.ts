@@ -774,7 +774,6 @@ class MatchMonitorService {
         { upsert: true },
       );
 
-      if(scoreToken&&this.pendingScore.get(matchId)===scoreToken)this.pendingScore.delete(matchId);
       const remaining=this.pendingArchive.get(matchId);
       if(remaining){for(const [kind,entry] of pending)if(remaining.get(kind)===entry)remaining.delete(kind);if(!remaining.size)this.pendingArchive.delete(matchId)}
       // Populate Redis from the durable merged record so a partial frame cannot hide previously stored data.
@@ -790,6 +789,7 @@ class MatchMonitorService {
           this.scoredFinishedMatches.set(matchId, fingerprint);
         }
       }
+      if(scoreToken&&this.pendingScore.get(matchId)===scoreToken)this.pendingScore.delete(matchId);
     } catch (err) {
       console.error("[MatchMonitor] Failed to persist state to MongoDB:", err);
       // Preserve live updates through transient Mongo outages. Never retry
