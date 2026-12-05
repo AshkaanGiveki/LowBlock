@@ -503,6 +503,7 @@ export function PredictionCard({
                 onClose={closeDrawer}
                 onSubmit={submit}
                 matchId={match.providerMatchId}
+                initialMatch={match}
                 insightsOpen={insightsOpen}
                 onToggleInsights={() => setInsightsOpen((value) => !value)}
                 busy={busy}
@@ -794,6 +795,7 @@ export function PredictionDrawer({
   onClose,
   onSubmit,
   matchId,
+  initialMatch,
   insightsOpen,
   onToggleInsights,
   busy,
@@ -813,6 +815,7 @@ export function PredictionDrawer({
   onClose: () => void;
   onSubmit: () => void;
   matchId: string;
+  initialMatch?: Match;
   insightsOpen: boolean;
   onToggleInsights: () => void;
   busy: boolean;
@@ -916,7 +919,7 @@ export function PredictionDrawer({
               className="overflow-hidden"
             >
               <div className="pb-5 pt-1">
-                <MatchInsightsPanel matchId={matchId} />
+                <MatchInsightsPanel matchId={matchId} initialMatch={initialMatch} />
               </div>
             </motion.div>
           )}

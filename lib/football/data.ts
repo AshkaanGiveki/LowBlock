@@ -336,7 +336,7 @@ async function getMatchesPageUncached(
 const getCachedPublicMatchesPage = unstable_cache(
   (limit: number, cursor: MatchPageCursor | null, upcomingOnly: boolean) =>
     getMatchesPageUncached(limit, cursor, { upcomingOnly }),
-  ["public-matches-page-v1"],
+  ["public-matches-page-v2-yesterday"],
   { revalidate: 15, tags: ["matches"] },
 );
 

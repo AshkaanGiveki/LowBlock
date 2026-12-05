@@ -1,4 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { GET as getPlayerImage } from "@/app/api/player-image/[playerId]/route";
 import { GET as getTeamImage } from "@/app/api/team-image/[teamId]/route";
 
@@ -26,46 +29,37 @@ describe("player and team image proxy routes", () => {
       expect(res2.status).toBe(404);
     });
 
-    it("fetches from Sofascore with custom Referer and returns image with 30-day cache", async () => {
-      const mockImageBuffer = new Uint8Array([137, 80, 78, 71]).buffer; // PNG magic bytes
-      global.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
-        if (url.includes("img.sofascore.com/api/v1/player/331209/image")) {
-          // Check that proper headers are sent to bypass hotlink protection
-          const headers = (init?.headers as Record<string, string>) || {};
-          expect(headers["Referer"]).toBe("https://www.sofascore.com/");
-          return Promise.resolve(
-            new Response(mockImageBuffer, {
-              status: 200,
-              headers: { "Content-Type": "image/png" },
-            }),
-          );
-        }
-        return Promise.resolve(new Response(null, { status: 404 }));
-      });
-
-      const res = await getPlayerImage(new Request("http://localhost/api/player-image/331209"), {
-        params: Promise.resolve({ playerId: "331209" }),
-      });
-
-      expect(res.status).toBe(200);
-      expect(res.headers.get("Content-Type")).toBe("image/png");
-      expect(res.headers.get("Cache-Control")).toContain("public, max-age=2592000");
-
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      expect(bytes[0]).toBe(137);
-      expect(bytes[1]).toBe(80);
+    it("serves cached WebP locally, supports conditional requests and never accesses upstream",async()=>{
+      const dir=await mkdtemp(path.join(os.tmpdir(),"lowblock-portraits-"));
+      const previous=process.env.LOWBLOCK_PLAYER_PORTRAIT_DIR;
+      process.env.LOWBLOCK_PLAYER_PORTRAIT_DIR=dir;
+      global.fetch=vi.fn().mockRejectedValue(new Error("Network must not be used"));
+      try{
+        // A valid small WebP raster, not a claimed MIME type or arbitrary HTML.
+        const bytes=Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA","base64");
+        await writeFile(path.join(dir,"331209.webp"),bytes);
+        const params=Promise.resolve({playerId:"331209"});
+        const req=new Request("http://localhost/api/player-image/331209");
+        const res=await getPlayerImage(req,{params});
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Content-Type")).toBe("image/webp");
+        expect(res.headers.get("Cache-Control")).toContain("max-age=86400");
+        expect(Buffer.from(await res.arrayBuffer())).toEqual(bytes);
+        const cached=await getPlayerImage(new Request(req.url,{headers:{"If-None-Match":res.headers.get("ETag")!}}),{params});
+        expect(cached.status).toBe(304);
+        await writeFile(path.join(dir,"999998.webp"),"<html>Denied</html>");
+        expect((await getPlayerImage(req,{params:Promise.resolve({playerId:"999998"})})).status).toBe(404);
+        const missing=await getPlayerImage(req,{params:Promise.resolve({playerId:"999999"})});
+        expect(missing.status).toBe(404);
+        expect(missing.headers.get("Cache-Control")).toBe("public, max-age=60");
+        expect(global.fetch).not.toHaveBeenCalled();
+      }finally{
+        if(previous===undefined)delete process.env.LOWBLOCK_PLAYER_PORTRAIT_DIR;
+        else process.env.LOWBLOCK_PLAYER_PORTRAIT_DIR=previous;
+        await rm(dir,{recursive:true,force:true});
+      }
     });
 
-    it("returns 404 with short cache when upstream player image is not found", async () => {
-      global.fetch = vi.fn().mockResolvedValue(new Response(null, { status: 404 }));
-
-      const res = await getPlayerImage(new Request("http://localhost/api/player-image/999999"), {
-        params: Promise.resolve({ playerId: "999999" }),
-      });
-
-      expect(res.status).toBe(404);
-      expect(res.headers.get("Cache-Control")).toBe("public, max-age=86400");
-    });
   });
 
   describe("GET /api/team-image/[teamId]", () => {

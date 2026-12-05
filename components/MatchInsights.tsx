@@ -42,7 +42,7 @@ type LineupsData = {
   };
 };
 
-export function MatchInsightsPanel({ matchId }: { matchId: string }) {
+export function MatchInsightsPanel({ matchId, initialMatch }: { matchId: string; initialMatch?: any }) {
   const { language, t } = useLanguage();
   const [lineups, setLineups] = useState<LineupsData | null>(null);
   const [matchData, setMatchData] = useState<any>(null);
@@ -53,7 +53,7 @@ export function MatchInsightsPanel({ matchId }: { matchId: string }) {
     let mounted = true;
 
     Promise.all([
-      fetch(`/api/matches/${encodeURIComponent(matchId)}/analytics`)
+      fetch(`/api/matches/${encodeURIComponent(matchId)}/analytics${initialMatch?.provider ? "?provider="+encodeURIComponent(initialMatch.provider) : ""}`)
         .then((res) => (res.ok ? res.json() : null))
         .catch(() => null),
       fetch(`/api/matches/${encodeURIComponent(matchId)}/insights`)
@@ -63,7 +63,8 @@ export function MatchInsightsPanel({ matchId }: { matchId: string }) {
       .then(([analytics, insights]) => {
         if (!mounted) return;
         if (analytics) {
-          setMatchData(analytics.match ?? null);
+          const data=analytics.match;
+          if(data)setMatchData({...initialMatch,...data,homeTeam:{...initialMatch?.homeTeam,...data.homeTeam,faName:data.homeTeam?.faName||initialMatch?.homeTeam?.faName,logoUrl:data.homeTeam?.logoUrl||initialMatch?.homeTeam?.logoUrl},awayTeam:{...initialMatch?.awayTeam,...data.awayTeam,faName:data.awayTeam?.faName||initialMatch?.awayTeam?.faName,logoUrl:data.awayTeam?.logoUrl||initialMatch?.awayTeam?.logoUrl}});
           setLineups(analytics.liveDetails?.lineups ?? null);
         }
         if (insights && Array.isArray(insights.h2h)) {
@@ -77,7 +78,7 @@ export function MatchInsightsPanel({ matchId }: { matchId: string }) {
     return () => {
       mounted = false;
     };
-  }, [matchId]);
+  }, [matchId, initialMatch?.provider]);
 
   const n = (value: number) => formatNumber(value, language);
 

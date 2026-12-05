@@ -22,6 +22,7 @@ describe("WebSocket snapshot persistence", () => {
     mockScoring.mockClear();
     mockGetDb.mockResolvedValue({
       collection: (name: string) => ({
+        findOne: async () => name === "matches" ? {status:"LIVE",homeGoals:1,awayGoals:0} : persisted.at(-1) ?? null,
         updateOne: async (_filter: unknown, update: any) => {
           if (name === "matchDetails") persisted.push(structuredClone(update.$set));
           return { matchedCount: 1, modifiedCount: 1 };

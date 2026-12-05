@@ -100,6 +100,10 @@ export async function runWorkerCycle() {
         ...liveHealth,
         connected: socket.connected,
         activeChannels: socket.activeSubscriptions.length,
+        channels: socket.channels,
+        acknowledgedChannels: socket.channels.filter(c=>c.ackAt!=null).length,
+        lastFrameAt: socket.lastFrameAt,
+        natsConnected: socket.natsConnected,
         reconnectAttempts: socket.reconnectAttempts,
         ...getMatchMonitorService().getMetrics(),
       };
