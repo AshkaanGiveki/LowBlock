@@ -423,7 +423,8 @@ class MatchMonitorService {
   }
 
   public handleWsMessage(channel: string, payload: any) {
-    if (!payload || !isSportsApiRealtimeEnabled() || payload.error || ["error","welcome","subscribed","unsubscribed","pong"].includes(payload.type)) return;
+    const recovery = payload?.__lowblockRecovery === true;
+    if (!payload || (!isSportsApiRealtimeEnabled() && !recovery) || payload.error || ["error","welcome","subscribed","unsubscribed","pong"].includes(payload.type)) return;
     const data = expandProviderDelta(payload?.data || payload);
     if (!data || data.error || data.data?.error) return;
 
@@ -440,7 +441,7 @@ class MatchMonitorService {
     const matchId = matchMatch[1];
     const declaredId = data.eventId ?? data.matchId ?? data.event?.id ?? data.match?.id;
     if (declaredId != null && String(declaredId) !== matchId) return;
-    if (process.env.NODE_ENV !== "test" && !getSportsApiWsManager().getStatus().activeSubscriptions.includes(channel)) return;
+    if (process.env.NODE_ENV !== "test" && !recovery && !getSportsApiWsManager().getStatus().activeSubscriptions.includes(channel)) return;
     const subType = matchMatch[2]; // undefined (score/match), incidents, stats, lineups, odds
 
     const snapshot = this.getSnapshot(matchId);

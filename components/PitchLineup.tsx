@@ -304,8 +304,8 @@ function PitchPlayer({ player, incidents, goalkeeper, language }: { player: Play
           <div className={styles.picture}>
             <PlayerPortrait id={player.id} name={player.shortName || player.name} variant="pitch" />
             <span className={styles.accentGlow} aria-hidden="true" />
-            {number != null && number !== "" && <bdi className={styles.number} aria-label={`${player.name} ${number}`}>{number}</bdi>}
           </div>
+          {number != null && number !== "" && <bdi className={styles.number} aria-label={`${player.name} ${number}`}>{number}</bdi>}
           <AdaptivePlayerName name={player.shortName || player.name} />
         </div>
       </div>

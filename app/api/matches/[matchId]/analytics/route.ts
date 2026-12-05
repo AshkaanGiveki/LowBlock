@@ -8,7 +8,7 @@ import { isPredictionLocked } from "@/lib/domain/predictionLock";
 import { getDefendingChampionUserId } from "@/lib/awards/defendingChampion";
 import { hydrateMatchTeams } from "@/lib/football/intelligence/matchTeams";
 import { matchElapsed } from "@/lib/football/sportsapi/minute";
-import { fetchLineupsSnapshot } from "@/lib/football/sportsapi/lineupFallback";
+import { fetchLineupsSnapshot, recoverMatchSnapshot } from "@/lib/football/sportsapi/lineupFallback";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +71,31 @@ export async function GET(
     : null;
   const kickoffAt = new Date(match.kickoffAt).getTime();
   const lineupWindow = kickoffAt >= Date.now() - 3 * 60 * 60_000 && kickoffAt <= Date.now() + 90 * 60_000;
+  const needsLiveRecovery = match.provider === "sportsapi" && kickoffAt <= Date.now() &&
+    (!persistedDetails?.score || (persistedDetails.score.status === "SCHEDULED" && !persistedDetails.score.home && !persistedDetails.score.away) ||
+      !persistedDetails?.stats?.length || !persistedDetails?.incidents?.length);
+  if (needsLiveRecovery) {
+    const recovered = await recoverMatchSnapshot(matchId);
+    if (recovered) {
+      persistedDetails = {
+        ...(persistedDetails ?? { provider: "sportsapi", matchId }),
+        score: recovered.score,
+        incidents: recovered.incidents,
+        stats: recovered.stats,
+        lineups: recovered.lineups,
+        updatedAt: new Date(),
+      };
+      await db.collection<any>("matchDetails").updateOne(
+        { provider: "sportsapi", matchId },
+        { $set: { provider: "sportsapi", matchId, score: recovered.score, incidents: recovered.incidents, stats: recovered.stats, lineups: recovered.lineups, updatedAt: new Date() } },
+        { upsert: true },
+      );
+      await db.collection<any>("matches").updateOne(
+        { provider: "sportsapi", providerMatchId: matchId, status: { $nin: ["FINISHED", "CANCELLED", "POSTPONED"] } },
+        { $set: { status: recovered.score.status, homeGoals: recovered.score.home, awayGoals: recovered.score.away, providerMinute: recovered.score.providerMinute ?? null, elapsed: recovered.score.elapsed ?? null, updatedAt: new Date() } },
+      );
+    }
+  }
   if (match.provider === "sportsapi" && lineupWindow && !persistedDetails?.lineups?.home?.players?.length && !persistedDetails?.lineups?.away?.players?.length) {
     const lineups = await fetchLineupsSnapshot(matchId);
     if (lineups) {
