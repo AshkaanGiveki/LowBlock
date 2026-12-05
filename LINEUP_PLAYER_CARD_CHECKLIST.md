@@ -27,5 +27,5 @@
 - [x] Compare screenshots with the reference.
 - [x] Revise remaining visual discrepancies.
 - [x] Repeat failed verification steps.
-- [ ] Commit and push the verified implementation.
-- [ ] Create a pull request.
+- [x] Commit and push the verified implementation.
+- [x] Create a pull request.
