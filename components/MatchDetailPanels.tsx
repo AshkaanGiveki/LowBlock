@@ -1,0 +1,302 @@
+"use client";
+
+import { useState } from "react";
+import { Activity, ArrowDown, ArrowUp, ArrowUpDown, BarChart3, CircleDot, Clock3, Flag, Square, Swords, Trophy, Tv, type LucideIcon } from "lucide-react";
+import { TeamCrest } from "./TeamCrest";
+import { formatNumber } from "@/lib/text";
+import { teamName } from "@/lib/football/team-names";
+import { comparisonShares } from "@/lib/football/intelligence/presentation";
+import { matchStatLabel } from "@/lib/football/intelligence/stat-labels";
+import type { LiveIncident, LiveStatGroup, LiveStatItem } from "@/lib/football/sportsapi/matchMonitor";
+import type { MatchIntel } from "./MatchIntelligence";
+
+type Lang = "fa" | "en";
+type Translate = (fa: string, en: string) => string;
+type Team = { id?: number; name?: string; faName?: string; logo?: string | null; logoUrl?: string | null };
+export type Context = { language: Lang; t: Translate; home: Team; away: Team };
+const panel = "min-w-0 overflow-hidden rounded-[1.25rem] border border-white/10 bg-[#111b20]";
+const colours = ["#76eaa5", "#9ac7fb"];
+
+export function num(value: unknown, language: Lang): string {
+  if (typeof value === "number" && Number.isFinite(value)) return formatNumber(value, language, {maximumFractionDigits: 2});
+  if (typeof value !== "string" || !value.trim()) return "–";
+  return language === "fa" ? value.replace(/[0-9]/g, digit => formatNumber(Number(digit), language)).replace(/%/g, "٪") : value;
+}
+
+export function name(team: Team, language: Lang) {
+  return teamName(language, team?.id ?? 0, team?.name || "", "sportsapi", team?.faName) || "–";
+}
+
+export function date(value: string | Date | undefined, language: Lang, withTime = false) {
+  if (!value || !Number.isFinite(new Date(value).getTime())) return "";
+  return new Intl.DateTimeFormat(language === "fa" ? "fa-IR" : "en-GB", {
+    day: "numeric", month: "short", ...(withTime ? {hour: "2-digit", minute: "2-digit"} as const : {}),
+  }).format(new Date(value));
+}
+
+function Crest({team, language}: {team: Team; language: Lang}) {
+  return <span aria-hidden="true" className="shrink-0">
+    <TeamCrest name={name(team,language)} logo={team.logoUrl || team.logo} className="!size-7 object-contain" />
+  </span>;
+}
+
+export function Empty({icon: Icon, title, description}: {icon: LucideIcon; title: string; description?: string}) {
+  return <div className={panel + " bg-[radial-gradient(ellipse_at_50%_0%,#1e322a,transparent_72%)] px-4 py-8 text-center sm:py-12"}>
+    <span className="mx-auto grid size-11 place-items-center rounded-full border border-emerald-300/20 bg-emerald-300/[.07] text-emerald-200"><Icon size={20} /></span>
+    <h3 className="mt-3 text-sm font-bold">{title}</h3>
+    {description && <p className="mx-auto mt-1 max-w-xs text-xs leading-5 text-white/65">{description}</p>}
+  </div>;
+}
+
+function Title({icon: Icon, children}: {icon: LucideIcon; children: string}) {
+  return <h3 className="flex items-center gap-2 text-sm font-bold sm:text-base"><Icon size={18} className="shrink-0 text-emerald-300" />{children}</h3>;
+}
+
+function TeamName({team, language}: {team: Team; language: Lang}) {
+  return <span className="flex min-w-0 items-center gap-2"><Crest team={team} language={language} /><bdi className="min-w-0 break-words">{name(team,language)}</bdi></span>;
+}
+
+function SplitBar({shares, colours: tint = colours}: {shares: number[]; colours?: string[]}) {
+  return <div dir="ltr" aria-hidden="true" className="flex h-1.5 overflow-hidden rounded-full bg-white/10">
+    {shares.map((share, i) => <span key={i} style={{width: share + "%", backgroundColor: tint[i]}} />)}
+  </div>;
+}
+
+export function MatchStats({groups, ctx}: {groups: LiveStatGroup[]; ctx: Context}) {
+  const valid = groups.filter(group => group?.items?.length);
+  if (!valid.length) return <Empty icon={BarChart3} title={ctx.t("آمار مسابقه در دسترس نیست","Statistics not available yet")} />;
+  const { t, language } = ctx;
+
+  function statRow(item: LiveStatItem, key: number) {
+    const shares = comparisonShares(item.homeValue ?? item.home, item.awayValue ?? item.away);
+    return <li key={key} className="space-y-2 border-t border-white/[.07] px-3 py-3 sm:px-4">
+      <div dir="ltr" className="grid grid-cols-[minmax(2rem,1fr)_minmax(0,3fr)_minmax(2rem,1fr)] items-center gap-2 text-center">
+        <bdi className="text-start text-sm font-black tabular-nums text-[#76eaa5]">{num(item.home ?? item.homeValue,language)}</bdi>
+        <bdi className="break-words text-xs font-medium leading-4 text-white/75">{matchStatLabel(item.name,language)}</bdi>
+        <bdi className="text-end text-sm font-black tabular-nums text-[#9ac7fb]">{num(item.away ?? item.awayValue,language)}</bdi>
+      </div>
+      {shares && <SplitBar shares={shares} />}
+    </li>;
+  }
+
+  return <div className="space-y-3">
+    <div className={panel + " bg-[linear-gradient(115deg,#18332a,#121e2c)] px-3 py-3 sm:px-4"}>
+      <Title icon={BarChart3}>{t("آمار مسابقه", "Match statistics")}</Title>
+      <div dir="ltr" className="mt-3 grid grid-cols-2 gap-3 text-xs font-bold">
+        <div className="text-[#76eaa5]"><TeamName team={ctx.home} language={language} /></div>
+        <div className="flex justify-end text-right text-[#9ac7fb]"><TeamName team={ctx.away} language={language} /></div>
+      </div>
+    </div>
+    <div className="grid items-start gap-3 lg:grid-cols-2">
+      {valid.map((group,i) => <section key={i} className={panel}>
+        <h4 className="bg-white/[.04] px-3 py-2.5 text-xs font-bold text-emerald-200 sm:px-4">{matchStatLabel(group.groupName || "Statistics",language)}</h4>
+        <ul>{group.items.map(statRow)}</ul>
+      </section>)}
+    </div>
+  </div>;
+}
+
+function incidentTitle(event: LiveIncident, t: Translate) {
+  const detail = event.detail?.toLowerCase() ?? "";
+  switch (event.type) {
+    case "goal":
+      return detail.includes("own") ? t("گل به خودی","Own goal") : detail.includes("penalty") ? t("گل از پنالتی","Penalty goal") : t("گل","Goal");
+    case "card":
+      return event.cardType === "red" ? t("کارت قرمز","Red card") : event.cardType === "yellow_red" ? t("کارت زرد دوم","Second yellow") : t("کارت زرد","Yellow card");
+    case "substitution": return t("تعویض","Substitution");
+    case "var": return t("بازبینی ویدئویی","VAR review");
+    case "injury_time": return t("وقت اضافه","Added time");
+    case "period":
+      if (/\bft\b|full time|ended/.test(detail)) return t("پایان مسابقه", "Full time");
+      if (/\bht\b|half.?time/.test(detail)) return t("پایان نیمه اول", "Half time");
+      if (/2nd|second half/.test(detail)) return t("شروع نیمه دوم", "Second half");
+      if (/1st|kick.?off|start/.test(detail)) return t("آغاز مسابقه", "Kick-off");
+      return t("دوره مسابقه","Match period");
+    default: return t("رویداد بازی","Match incident");
+  }
+}
+
+function eventStyle(event: LiveIncident) {
+  if (event.type === "goal") return { icon: CircleDot, tint: "border-emerald-300/20 bg-emerald-300/10 text-emerald-200" };
+  if (event.type === "card") return { icon: Square, tint: event.cardType === "red" ? "border-rose-300/20 bg-rose-300/10 text-rose-200" : "border-amber-300/20 bg-amber-300/10 text-amber-200" };
+  if (event.type === "substitution") return { icon: ArrowUpDown, tint: "border-sky-300/20 bg-sky-300/10 text-sky-200" };
+  if (event.type === "var") return { icon: Tv, tint: "border-violet-300/20 bg-violet-300/10 text-violet-200" };
+  return { icon: Flag, tint: "border-white/10 bg-white/5 text-white/75" };
+}
+
+export function Incidents({events, ctx}: {events: LiveIncident[]; ctx: Context}) {
+  const [filter, setFilter] = useState<"all" | "goal" | "card" | "substitution">("all");
+  const {t, language} = ctx;
+  if (!events.length) return <Empty icon={Clock3} title={t("هنوز رویدادی ثبت نشده است","No events recorded yet")} />;
+  const filters = [
+    {id: "all", label: t("همه","All")},
+    {id: "goal", label: t("گل‌ها","Goals")},
+    {id: "card", label: t("کارت‌ها","Cards")},
+    {id: "substitution", label: t("تعویض‌ها","Subs")},
+  ] as const;
+  const shown = events.filter(event => filter === "all" || event.type === filter)
+    .sort((a,b) => Number(Boolean(b.isPenaltyShootout)) - Number(Boolean(a.isPenaltyShootout)) ||
+      b.time - a.time || (b.addedTime ?? 0) - (a.addedTime ?? 0));
+
+  return <div className="space-y-4">
+    <Title icon={Clock3}>{t("رویدادهای مسابقه", "Match incidents")}</Title>
+    <div className="flex flex-wrap gap-1.5">
+      {filters.map(item => <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}
+        className={"inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold " +
+          (filter === item.id ? "border-emerald-300/35 bg-emerald-300/15 text-emerald-200" : "border-white/10 bg-white/[.04] text-white/65 hover:text-white")}>
+        {item.label}<span className="text-white/60">{num(item.id === "all" ? events.length : events.filter(event => event.type === item.id).length,language)}</span>
+      </button>)}
+    </div>
+    {!shown.length ? <Empty icon={Flag} title={t("رویدادی در این دسته نیست","No events in this category")} /> :
+      <ol className="space-y-2">
+        {shown.map((event,i) => {
+          const team = event.isHome === true ? ctx.home : event.isHome === false ? ctx.away : null;
+          const {icon: Icon, tint} = eventStyle(event);
+          const title = incidentTitle(event,t);
+          const minute = event.isPenaltyShootout ? t("پنالتی","PEN") : Number.isFinite(event.time)
+            ? num(event.time,language) + (event.addedTime ? "+" + num(event.addedTime,language) : "") + "′" : "–";
+          return <li key={event.id ?? i} className={panel + " grid grid-cols-[2.4rem_1fr] items-stretch sm:grid-cols-[3.15rem_1fr]"}>
+            <div className={"grid place-content-center gap-1 justify-items-center border-e py-2 " + tint}>
+              <Icon size={16} aria-hidden="true" /><bdi dir="ltr" className="text-[10px] font-bold tabular-nums">{minute}</bdi>
+            </div>
+            <div className="min-w-0 px-3 py-2.5 sm:px-4">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <h4 className="text-xs font-bold">{title}</h4>
+                {team && <span className="min-w-0 break-words text-[11px] text-white/55">{name(team,language)}</span>}
+                {event.score?.home != null && event.score.away != null && <bdi dir="ltr" className="ms-auto rounded-md bg-white/10 px-1.5 py-0.5 text-xs font-bold tabular-nums">{num(event.score.home,language)} – {num(event.score.away,language)}</bdi>}
+              </div>
+              {event.type === "substitution" ? <div className="mt-1 grid gap-1">
+                {event.playerInName && <p className="flex items-center gap-1.5 break-words text-xs text-emerald-200"><ArrowUp size={12} className="shrink-0" /><span className="sr-only">{t("ورود", "On")}</span><bdi>{event.playerInName}</bdi></p>}
+                {event.playerOutName && <p className="flex items-center gap-1.5 break-words text-xs text-rose-200"><ArrowDown size={12} className="shrink-0" /><span className="sr-only">{t("خروج", "Off")}</span><bdi>{event.playerOutName}</bdi></p>}
+              </div> : event.playerName && <p className="mt-1 break-words text-sm font-semibold"><bdi>{event.playerName}</bdi></p>}
+              {event.assistName && <p className="mt-1 break-words text-[11px] text-white/65">{t("پاس گل","Assist")} · <bdi>{event.assistName}</bdi></p>}
+              {event.detail && event.type !== "goal" && event.type !== "period" && <p className="mt-1 break-words text-[11px] text-white/65"><bdi>{event.detail}</bdi></p>}
+            </div>
+          </li>;
+        })}
+      </ol>}
+  </div>;
+}
+
+type History = NonNullable<NonNullable<MatchIntel["historical"]>["providerHistory"]>;
+
+function FormResult({result, t}: {result?: string; t: Translate}) {
+  const labels = result === "W" ? [t("ب","W"),t("برد","Win"),"border-emerald-300/20 bg-emerald-300/15 text-emerald-200"]
+    : result === "D" ? [t("م","D"),t("مساوی","Draw"),"border-slate-400/20 bg-slate-400/15 text-slate-200"]
+    : result === "L" ? [t("خ","L"),t("باخت","Loss"),"border-rose-300/20 bg-rose-300/15 text-rose-200"]
+    : ["–","", "border-white/10 bg-white/5 text-white/60"];
+  return <span title={labels[1]} aria-label={labels[1] || undefined} className={"grid size-7 shrink-0 place-items-center rounded-lg border text-[11px] font-black " + labels[2]}>{labels[0]}</span>;
+}
+
+export function FixturesForm({form, ctx}: {form?: History["form"]; ctx: Context}) {
+  const {t, language} = ctx;
+  if (!form?.home?.fixtures?.length && !form?.away?.fixtures?.length && !form?.home?.results?.length && !form?.away?.results?.length) {
+    return <Empty icon={Activity} title={t("فرم تیم‌ها در دسترس نیست","Recent form unavailable")} />;
+  }
+  return <div className="space-y-3">
+    <Title icon={Activity}>{t("فرم اخیر تیم‌ها","Recent form")}</Title>
+    <div className="grid items-start gap-3 lg:grid-cols-2">
+      {(["home","away"] as const).map(side => {
+        const fixtures = form?.[side]?.fixtures ?? [];
+        const results = fixtures.length ? fixtures.map(fixture => fixture.result) : form?.[side]?.results ?? [];
+        return <section key={side} className={panel}>
+          <div className="bg-[linear-gradient(110deg,#1d332c,transparent)] p-3 sm:p-4">
+            <h4 className="text-sm font-bold"><TeamName team={ctx[side]} language={language} /></h4>
+            {results.length > 0 && <div className="mt-3 flex flex-wrap gap-1.5">{results.map((result,i) => <FormResult key={i} t={t} result={result} />)}</div>}
+          </div>
+          {fixtures.length > 0 && <ul className="divide-y divide-white/[.07] border-t border-white/[.07]">
+            {fixtures.map((fixture,i) => <li key={fixture.fixtureId ?? i} className="flex min-w-0 items-center gap-2 px-3 py-2.5 sm:px-4">
+              <div className="min-w-0 flex-1">
+                <bdi className="text-xs font-bold">{fixture.opponent}</bdi>
+                <p className="text-[10px] text-white/55">{date(fixture.date,language)} · {fixture.venue === "home" ? t("میزبان","Home") : t("مهمان","Away")}</p>
+              </div>
+              <bdi dir="ltr" className="text-xs font-bold tabular-nums">{num(fixture.goalsFor,language)} – {num(fixture.goalsAgainst,language)}</bdi>
+              <FormResult t={t} result={fixture.result} />
+            </li>)}
+          </ul>}
+          {!results.length && <p className="px-3 pb-4 text-xs text-white/60">{t("سابقه این تیم در دسترس نیست","No form data for this team")}</p>}
+        </section>;
+      })}
+    </div>
+  </div>;
+}
+
+export function HeadToHead({duel, meetings, ctx}: {duel?: History["duel"]; meetings: any[]; ctx: Context}) {
+  const {t, language} = ctx;
+  if (!duel && !meetings.length) return <Empty icon={Swords} title={t("سابقه تقابل در دسترس نیست","Head-to-head unavailable")} />;
+  const record = duel ? [duel.homeWins, duel.draws, duel.awayWins] : [];
+  const total = record.reduce((sum,value) => sum + value,0);
+  return <div className="space-y-3">
+    <Title icon={Swords}>{t("دیدارهای رودررو","Head-to-head")}</Title>
+    {duel && <section className={panel + " bg-[linear-gradient(105deg,#193229,#111b20_51%,#19283a)] p-4 sm:p-5"}>
+      <div dir="ltr" className="grid grid-cols-3 gap-1 text-center">
+        {[ctx.home, null, ctx.away].map((team,i) => <div key={i} className="flex min-w-0 flex-col items-center justify-end gap-1.5">
+          {team && <Crest team={team} language={language} />}
+          <strong className="text-2xl font-black tabular-nums sm:text-3xl" style={{color:[colours[0],"#c4cbd2",colours[1]][i]}}>{num(record[i],language)}</strong>
+          <bdi className="break-words text-xs font-semibold text-white/75">{team ? name(team,language) : t("مساوی","Draws")}</bdi>
+        </div>)}
+      </div>
+      {total > 0 && <div className="mt-4"><SplitBar shares={record.map(value => value / total * 100)} colours={[colours[0],"#697c83",colours[1]]} /></div>}
+      <p className="mt-2 text-xs text-white/60">{t("رکورد کلی ارائه‌دهنده","Provider aggregate record")}</p>
+    </section>}
+    {meetings.length > 0 && <section className={panel}>
+      <div className="px-3 py-3 sm:px-4">
+        <h4 className="text-sm font-bold">{t("دیدارهای آرشیو LowBlock","LowBlock archive meetings")}</h4>
+        <p className="mt-1 text-xs text-white/60">{t("این فهرست بخشی از دیدارهای گذشته را پوشش می‌دهد.","This list covers part of the match history.")}</p>
+      </div>
+      <ul className="divide-y divide-white/[.07] border-t border-white/[.07]">
+        {meetings.slice(0,10).map((match,i) => <li key={match.fixtureId ?? i} className="px-3 py-2.5 sm:px-4">
+          <p className="mb-1.5 text-[10px] text-white/55">{date(match.date,language)}</p>
+          <div dir="ltr" className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-xs font-semibold">
+            <TeamName team={match.homeTeam ?? {}} language={language} />
+            <strong className="rounded-lg border border-white/10 bg-black/20 px-2 py-1 text-sm tabular-nums">{num(match.homeGoals,language)} – {num(match.awayGoals,language)}</strong>
+            <div className="flex justify-end text-right"><TeamName team={match.awayTeam ?? {}} language={language} /></div>
+          </div>
+        </li>)}
+      </ul>
+    </section>}
+  </div>;
+}
+
+export function Standings({rows,updatedAt,ctx}: {rows: any[]; updatedAt?: string; ctx: Context}) {
+  const {t, language} = ctx;
+  if (!rows.length) return <Empty icon={Trophy} title={t("جدول رسمی در دسترس نیست","Official standings unavailable")} />;
+  const columns = [
+    ["played", t("بازی","Played"), t("ب","P")],
+    ["wins", t("برد","Wins"), t("بُ","W")],
+    ["draws", t("مساوی","Draws"), t("م","D")],
+    ["losses", t("باخت","Losses"), t("خ","L")],
+    ["goalDifference", t("تفاضل گل","Goal difference"), t("تف","GD")],
+    ["points", t("امتیاز","Points"), t("امتیاز","PTS")],
+  ];
+  return <section className={panel}>
+    <div className="bg-[linear-gradient(110deg,#1d332c,#111b20)] px-3 py-3 sm:px-4">
+      <Title icon={Trophy}>{t("جدول لیگ","League standings")}</Title>
+      {updatedAt && <p className="mt-1 text-xs text-white/55">{t("آخرین به‌روزرسانی","Last updated")} · {date(updatedAt,language,true)}</p>}
+    </div>
+    <div className="overflow-x-auto border-t border-white/10" tabIndex={0} role="region" aria-label={t("جدول قابل پیمایش","Scrollable league table")}>
+      <table className="w-full min-w-[28rem] border-collapse text-start text-xs">
+        <thead className="bg-black/15 text-white/60">
+          <tr>
+            <th scope="col" className="px-2 py-2 text-center">#</th>
+            <th scope="col" className="px-2 py-2 text-start">{t("تیم","Club")}</th>
+            {columns.map(([key,label,short]) => <th scope="col" key={key} title={label} aria-label={label} className="whitespace-nowrap px-2 py-2 text-center">{short}</th>)}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-white/[.07]">
+          {[...rows].sort((a,b) => a.rank - b.rank).map((row,i) => {
+            const active = row.team?.id != null && [ctx.home,ctx.away].some(team => team.id != null && String(team.id) === String(row.team.id));
+            return <tr key={row.team?.id ?? i} className={active ? "bg-emerald-300/[.10]" : "odd:bg-white/[.025]"}>
+              <td className="px-2 py-2.5 text-center font-bold tabular-nums">{num(row.rank,language)}</td>
+              <th scope="row" className={"min-w-28 px-2 py-2.5 text-start font-semibold " + (active ? "text-emerald-200" : "")}>
+                <TeamName team={row.team ?? {}} language={language} />
+                {active && <span className="sr-only">{t("تیم مسابقه","Match team")}</span>}
+              </th>
+              {columns.map(([key]) => <td key={key} className={"px-2 py-2.5 text-center tabular-nums " + (key === "points" ? "bg-black/15 font-black text-emerald-200" : "text-white/75")}>{num(row[key],language)}</td>)}
+            </tr>;
+          })}
+        </tbody>
+      </table>
+    </div>
+  </section>;
+}

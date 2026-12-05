@@ -42,10 +42,11 @@ export default async function MatchPage({ params }: Props) {
   const league = getLeague(match.leagueCode);
   const relatedMatches = (await getMatches({ leagueCode: match.leagueCode, limit: 8 }))
     .filter((item) => item.providerMatchId !== match.providerMatchId)
-    .slice(0, 3);
+    .slice(0, 3)
+    .map(({ providerMatchId, homeTeam, awayTeam, kickoffAt }) => ({ providerMatchId, homeTeam, awayTeam, kickoffAt }));
+  const pick = predictions.get(match.providerMatchId);
   const home = teamName("en", match.homeTeam.id, match.homeTeam.name, undefined, match.homeTeam.faName);
   const away = teamName("en", match.awayTeam.id, match.awayTeam.name, undefined, match.awayTeam.faName);
-  const isLive = ["LIVE", "1H", "2H", "HT", "ET", "PEN"].includes(String(match.status).toUpperCase());
   const isFinished = ["FINISHED", "FT"].includes(String(match.status).toUpperCase());
   const eventJsonLd = {
     "@context": "https://schema.org",
@@ -59,8 +60,11 @@ export default async function MatchPage({ params }: Props) {
     url: `https://lowblock.ir/matches/${encodeURIComponent(match.providerMatchId)}`,
   };
 
+  const { _id, rawApiResponse, ...clientMatch } = match;
   return <>
-    <MatchPageExperience match={match} initial={predictions.get(match.providerMatchId)} leagueName={league?.enName ?? "Football match"} leagueFaName={league?.faName ?? "مسابقه فوتبال"} relatedMatches={relatedMatches} isLive={isLive} isFinished={isFinished} showIntelligence={intelligenceEnabled} />
+    <MatchPageExperience match={clientMatch} initial={pick && { homeGoals: pick.homeGoals, awayGoals: pick.awayGoals }}
+      leagueName={league?.enName ?? "Football match"} leagueFaName={league?.faName ?? "مسابقه فوتبال"}
+      relatedMatches={relatedMatches} showIntelligence={intelligenceEnabled} />
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(eventJsonLd) }} />
   </>;
 }

@@ -63,6 +63,7 @@ type Props = {
   }) => void;
   openOnMount?: boolean;
   portalOverlays?: boolean;
+  inline?: boolean;
   submitPrediction?: (prediction: {
     matchId: string;
     homeGoals: number;
@@ -79,6 +80,7 @@ export function PredictionCard({
   onPredictionSaved,
   openOnMount = false,
   portalOverlays = false,
+  inline = false,
   submitPrediction,
 }: Props) {
   const { language, t } = useLanguage();
@@ -110,6 +112,7 @@ export function PredictionCard({
   }, [match]);
 
   useEffect(() => {
+    if (inline) return;
     const status = String(liveMatch.status).toUpperCase();
     if (["FINISHED","FT","AET","CANCELLED","POSTPONED","VOID"].includes(status)) return;
     const controller = new AbortController();
@@ -155,7 +158,7 @@ export function PredictionCard({
     void refresh();
     document.addEventListener("visibilitychange", visibility);
     return () => { controller.abort(); clear(); document.removeEventListener("visibilitychange",visibility); };
-  }, [match.providerMatchId, match.provider, match.kickoffAt, liveMatch.status]);
+  }, [inline, match.providerMatchId, match.provider, match.kickoffAt, liveMatch.status]);
 
   useEffect(() => {
     setNow(Date.now());
@@ -175,7 +178,7 @@ export function PredictionCard({
     !finished &&
     (liveMatch.status === "LIVE" || liveMatch.status === "SUSPENDED" || (now !== null && now >= kickoff));
   const live = LIVE_SCORE_UI_ENABLED && started;
-  const locked = started || finished;
+  const locked = started || finished || ["AET", "VOID", "CANCELLED"].includes(liveMatch.status);
   useEffect(() => {
     const syncPath = () => setActivePath(window.location.pathname);
     window.addEventListener("popstate", syncPath);
@@ -233,7 +236,7 @@ export function PredictionCard({
     setter(value);
   };
   async function submit() {
-    if (home === "" || away === "" || locked) return;
+    if (busy || home === "" || away === "" || locked) return;
     setBusy(true);
     setError("");
     try {
@@ -288,7 +291,7 @@ export function PredictionCard({
       );
       setSavedPrediction({ homeGoals: Number(home), awayGoals: Number(away) });
       onPredictionSaved?.({ homeGoals: Number(home), awayGoals: Number(away) });
-      closeDrawer();
+      if (!inline) closeDrawer();
     } catch (reason) {
       const message = reason instanceof Error
         ? reason.message
@@ -351,6 +354,33 @@ export function PredictionCard({
   };
   const renderOverlays = (overlays: React.ReactNode) =>
     portalOverlays && typeof document !== "undefined" ? createPortal(overlays, document.body) : overlays;
+
+  if (inline) {
+    return <section className="rounded-[1.4rem] border border-emerald-300/20 bg-[linear-gradient(120deg,#19352b,#101b20_70%)] p-4 text-white sm:p-5">
+      {authToast && <AuthRedirectToast language={language} />}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-sm font-bold"><Sparkles size={16} className="text-emerald-300" />{t("پیش‌بینی شما", "Your prediction")}</h3>
+        {locked && <span className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] text-white/70">{t("مهلت ثبت پایان یافته", "Entries closed")}</span>}
+      </div>
+      {locked ? (
+        <p className="mt-3 text-sm text-white/75">{savedPrediction
+          ? <bdi dir="ltr" className="text-lg font-black text-emerald-200">{formatNumber(savedPrediction.homeGoals,language)} – {formatNumber(savedPrediction.awayGoals,language)}</bdi>
+          : t("برای این مسابقه پیش‌بینی‌ای ثبت نکردید.", "You have no pick for this match.")}</p>
+      ) : (
+        <form className="mt-3" onSubmit={event => { event.preventDefault(); void submit(); }}>
+          <div dir="ltr" className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-xl border border-white/10 bg-black/20 p-3 text-center">
+            <label className="flex min-w-0 flex-col items-center gap-2"><bdi className="max-w-full break-words text-xs font-semibold">{homeName}</bdi><ScoreInput value={home} setValue={setHome} disabled={busy} /></label>
+            <span aria-hidden="true" className="pt-6 text-white/45">–</span>
+            <label className="flex min-w-0 flex-col items-center gap-2"><bdi className="max-w-full break-words text-xs font-semibold">{awayName}</bdi><ScoreInput value={away} setValue={setAway} disabled={busy} /></label>
+          </div>
+          <button type="submit" disabled={busy || saved || home === "" || away === ""} className="mt-3 w-full rounded-full bg-[#63f58a] px-4 py-2.5 text-xs font-black text-[#08150d] transition hover:bg-[#87ffa4] disabled:opacity-55 sm:w-auto">
+            {saved ? t("ذخیره شد","Saved") : busy ? t("در حال ثبت…","Saving…") : t("ثبت پیش‌بینی","Save prediction")}
+          </button>
+          {error && <p role="alert" className="mt-2 text-xs text-rose-200">{error}</p>}
+        </form>
+      )}
+    </section>;
+  }
 
   return (
     <>
@@ -720,10 +750,11 @@ function ScoreInput({
 }) {
   return (
     <input
+      inputMode="numeric"
       disabled={disabled}
       value={value}
       onChange={(event) =>
-        setValue(event.target.value.replace(/\D/g, "").slice(0, 2))
+        setValue(event.target.value.replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15)).replace(/\D/g, "").slice(0, 2))
       }
       className="h-10 w-10 rounded-md border border-brand/40 bg-transparent text-center text-xl font-black text-white outline-none focus:ring-2 focus:ring-brand"
     />

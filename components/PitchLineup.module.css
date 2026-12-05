@@ -64,8 +64,7 @@
 
 .teamTab bdi,
 .teamName,
-.manager,
-.playerName {
+.manager {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -132,8 +131,7 @@
 
 .player {
   position: relative;
-  width: 15.8%;
-  width: 15.8cqi;
+  width: 16.8cqi;
   flex: none;
   min-width: 0;
 }
@@ -165,6 +163,8 @@
   aspect-ratio: 1.08;
 }
 
+.field:is([data-rows="5"], [data-rows="6"]) .picture { aspect-ratio: 1.24; }
+
 .picture > .portrait {
   position: absolute;
   inset: 0;
@@ -193,10 +193,11 @@
 
 .ribbon {
   position: absolute;
-  inset: 0;
+  inset: auto 0 0;
+  height: 19%;
   background:
-    linear-gradient(0deg, #070f17, transparent 26%),
-    linear-gradient(152deg, transparent 72%, color-mix(in srgb, var(--kit-secondary), #162034 15%) 73%, var(--kit-color) 88%, #070f17 99%);
+    linear-gradient(0deg, #070f17 4%, transparent 76%),
+    linear-gradient(164deg, transparent 44%, color-mix(in srgb, var(--kit-secondary), transparent 25%) 45%, var(--kit-color) 88%);
 }
 
 .number {
@@ -218,12 +219,18 @@
 }
 
 .playerName {
-  padding: .18em .22em .28em;
+  display: -webkit-box;
+  min-height: 2.55em;
+  overflow: hidden;
+  padding: .12em .22em .16em;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   background: linear-gradient(180deg, #0d1a26, #050e16);
   color: #fff;
-  font-size: clamp(.625rem, 2.75cqi, 1rem);
+  font-size: clamp(.64rem, 2.75cqi, 1rem);
   font-weight: 700;
-  line-height: 1.22;
+  line-height: 1.12;
   text-align: center;
 }
 

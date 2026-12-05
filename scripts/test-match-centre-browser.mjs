@@ -10,7 +10,7 @@ const players = playerNames.map((name, i) => ({id:i+1,name,number:i+1}));
 const now = new Date().toISOString();
 const populated = {...payload, live:{...payload.live, updatedAt:now,lineups:{confirmed:true,home:{formation:"4-3-3",players,substitutes:[{id:90,name:"Reserve Player",number:19}]},away:{formation:"4-4-2",players,substitutes:[]}}},historical:{...payload.historical,providerHistory:{source:"sportsapi",updatedAt:now,form:{home:{results:["W","D","W","L","W"],fixtures:[]},away:{results:["L","W","D","W","D"],fixtures:[]}},duel:{homeWins:7,draws:3,awayWins:4}},standingsVerified:true,standingsUpdatedAt:now,standings:[{rank:1,team:payload.match.homeTeam,played:12,wins:8,draws:3,losses:1,goalDifference:11,points:27},{rank:2,team:payload.match.awayTeam,played:12,wins:7,draws:3,losses:2,goalDifference:8,points:24}]}};
 const empty={...payload,live:null,historical:null,availability:{}};
-const tabs=["overview","timeline","stats","lineups","form","h2h","standings"];
+const tabs=["predictions","stats","timeline","lineups","replay","h2h","form","standings"];
 const listing=await fetch(origin+"/api/matches?limit=50").then(r=>r.json());
 const matchIds=new Set(listing.matches.map(m=>m.providerMatchId));
 for(const id of ["9876543211","9876543213","9876543215"])if(!matchIds.has(id))throw Error("Missing date-window fixture: "+id);
@@ -69,100 +69,183 @@ function withFormations(home, away, language) {
   }}};
 }
 
+const widths = process.env.LOWBLOCK_TEST_VIEWPORTS
+  ? process.env.LOWBLOCK_TEST_VIEWPORTS.split(",").map(Number)
+  : [320,360,390,414,768,1024,1440];
+const screenshotStyle = "header.fixed, .bottom-nav-dock, nextjs-portal { opacity:0!important }";
+
+function fixtureWithContent(home, away, language) {
+  const fixture = withFormations(home, away, language);
+  return {...fixture, match:{...fixture.match,status:"FINISHED",homeGoals:1,awayGoals:0}, live:{...fixture.live,
+    score:{...fixture.live.score,status:"FINISHED",home:1,away:0},
+    stats:[{groupName:"Match overview",items:[{name:"Ball possession",home:"55%",away:"45%"},{name:"Shots on target",home:4,away:2}]}],
+    incidents:[{id:"goal",type:"goal",time:12,isHome:true,playerName:"Fixture Scorer",score:{home:1,away:0}}],
+  }};
+}
+
+async function setup(page, language, state) {
+  const errors = [];
+  page.on("pageerror",error=>errors.push(error.stack || error.message));
+  page.on("console",message=>{
+    if(message.type()==="error" && /hydration|validateDOMNesting|cannot be a descendant/i.test(message.text())) errors.push(message.text());
+  });
+  await page.addInitScript(lang=>localStorage.setItem("lowblock_language",lang),language);
+  await page.route("**/*",route=>route.request().url().startsWith(origin+"/")?route.continue():route.abort());
+  await page.route("**/api/team-logo/**",route=>route.fulfill({status:404}));
+  await page.route("**/api/telemetry",route=>route.fulfill({status:204}));
+  await page.route("**/api/notifications/preferences",route=>route.fulfill({json:{language}}));
+  await page.route("**/api/matches/9876543210/intelligence*",route=>route.fulfill({json:state()}));
+  await page.route("**/api/matches/9876543210/analytics*",route=>{
+    const current=state();
+    const locked=current.match.status!=="SCHEDULED";
+    return route.fulfill({json:{
+      match:current.match,locked,liveDetails:current.live,intelligenceEnabled:true,predictionsLoaded:true,total:1,averagePoints:3,
+      distribution:locked?[{score:"2-1",count:1}]:[],
+      users:[{userId:"synthetic",username:"Fixture Predictor",homeGoals:locked?2:null,awayGoals:locked?1:null,points:locked?3:null}],
+    }});
+  });
+  return errors;
+}
+
+async function openCentre(page, language, location=url) {
+  await page.goto(location,{waitUntil:"domcontentloaded"});
+  const centre=page.getByRole("region",{name:"Match Intelligence",exact:true});
+  await centre.and(page.locator('[lang="'+language+'"]')).waitFor({state:"visible"});
+  await centre.getByText("Fixture Predictor",{exact:true}).waitFor({state:"visible"});
+  return centre;
+}
+
+async function checkChrome(centre, language) {
+  const header = centre.getByTestId("match-score-header");
+  const nav = centre.getByRole("navigation",{name:language==="fa"?"بخش‌های مسابقه":"Match sections"});
+  if(await centre.count()!==1 || await header.count()!==1 || await nav.count()!==1)throw Error("Duplicate match header or tab bar");
+  if(!await header.getByText(language==="fa"?"لیگ برتر انگلیس":"Premier League",{exact:true}).isVisible())throw Error("Missing match competition");
+  const buttons = await nav.getByRole("button").evaluateAll(items=>items.map(button=>({
+    section:button.dataset.section,disabled:button.disabled,top:button.getBoundingClientRect().top,
+  })));
+  if(buttons.map(button=>button.section).join()!==tabs.join() || buttons.some(button=>button.top!==buttons[0].top || button.disabled)) {
+    throw Error("Expected one scrollable row of eight enabled tabs");
+  }
+  if(await nav.locator('[data-section="predictions"]').getAttribute("aria-pressed")!=="true")throw Error("Predictions was not the default");
+}
+
+async function selectTab(centre, tab) {
+  const button=centre.locator('[data-section="'+tab+'"]');
+  await button.click();
+  await button.and(centre.locator('[aria-pressed="true"]')).waitFor({state:"visible"});
+  const panel=centre.getByTestId("match-centre-panel");
+  await panel.and(centre.locator('[aria-busy="false"]')).waitFor({state:"visible"});
+  if(await panel.evaluate(el=>el.scrollWidth>el.clientWidth+2))throw Error("Panel overflow in "+tab);
+  return panel;
+}
+
+async function checkHomeAndAway(panel, language, home, away) {
+  const pitch=await checkPitch(panel,language,home,"O. Bennett");
+  if(!await panel.getByText("Reserve Player",{exact:true}).isVisible())throw Error("Missing compact substitutes");
+  const goalkeeper=pitch.locator('img[src="/api/player-image/1"]');
+  await goalkeeper.scrollIntoViewIfNeeded();
+  await goalkeeper.evaluate(img=>img.decode());
+  if(!await goalkeeper.evaluate(img=>img.naturalWidth>0))throw Error("Portrait failed to render");
+  const missing=pitch.getByRole("listitem").filter({hasText:language==="fa"?"نام بسیار طولانی":"J. Mendez"});
+  await missing.scrollIntoViewIfNeeded();
+  await missing.locator("img").waitFor({state:"detached"});
+  if(!await missing.locator("bdi").last().evaluate(el=>getComputedStyle(el).webkitLineClamp==="2"))throw Error("Player name lacks a two-line label");
+  const faceClear=await goalkeeper.evaluate(img=>{
+    const portrait=img.closest('li');
+    const ribbon=portrait.querySelector('[class*="_ribbon"]');
+    return ribbon.getBoundingClientRect().top >= img.getBoundingClientRect().top + img.getBoundingClientRect().height * .78;
+  });
+  if(!faceClear)throw Error("Jersey pattern overlays the portrait");
+  await panel.getByRole("button").nth(1).click();
+  await checkPitch(panel,language,away,"A. Hughes");
+}
+
 try {
-  for(const width of [320,360,390,414,768,1024,1440]) for(const language of ["en","fa"]) {
+  for(const width of widths) for(const language of ["en","fa"]) {
     const page=await browser.newPage({viewport:{width,height:900},reducedMotion:"reduce"});
-    const errors=[];
-    page.on("pageerror",e=>errors.push(e.stack || e.message));
-    page.on("console",m=>{if(m.type()==="error" && /hydration|validateDOMNesting|cannot be a descendant/i.test(m.text())) errors.push(m.text());});
-    await page.addInitScript(lang=>localStorage.setItem("lowblock_language",lang),language);
-    // No cross-origin network, and preference lookup must not override the test language.
-    await page.route("**/*",route=>route.request().url().startsWith(origin+"/")?route.continue():route.abort());
-    await page.route("**/api/notifications/preferences",route=>route.fulfill({json:{language}}));
-    let state=populated;
-    await page.route("**/api/matches/9876543210/intelligence*",route=>route.fulfill({json:state}));
-    for(const mode of ["loaded","empty"]) {
-      state=mode==="loaded"?withFormations("4-3-3","4-4-2",language):empty;
-      await page.goto(url,{waitUntil:"domcontentloaded"});
-      // Next.js streaming can temporarily retain an inert/hidden server-rendered
-      // copy. Exercise the accessible region, never that hidden markup.
-      const centre=page.getByRole("region",{name:"Match Intelligence",exact:true});
-      const panel=centre.getByTestId("match-centre-panel");
-      await centre.and(page.locator('[lang="'+language+'"]')).waitFor({state:"visible"});
-      await panel.and(page.locator('[aria-busy="false"]')).waitFor({state:"visible"});
-      if(await centre.count()!==1 || await panel.count()!==1) throw new Error("Expected exactly one accessible match centre and panel");
-      if(await centre.getAttribute("lang")!==language) throw new Error("Unexpected match centre language");
-      const scoreHeader=centre.getByTestId("match-score-header");
-      const sectionNav=centre.getByRole("navigation",{name:language==="fa"?"بخش‌های مسابقه":"Match sections"});
-      if(!await scoreHeader.getByText(language==="fa"?"لیگ برتر انگلیس":"Premier League",{exact:true}).isVisible()) {
-        throw Error("Match header competition did not render");
+    let state=fixtureWithContent("4-3-3","4-4-2",language);
+    const errors=await setup(page,language,()=>state);
+    const centre=await openCentre(page,language);
+    await checkChrome(centre,language);
+    for(const tab of tabs) {
+      const panel=await selectTab(centre,tab);
+      if(tab==="stats") await panel.getByText(language==="fa"?"مالکیت توپ":"Ball possession",{exact:true}).waitFor();
+      if(tab==="timeline") await panel.getByText("Fixture Scorer",{exact:true}).waitFor();
+      if(tab==="replay") {
+        const slider=panel.getByRole("slider");
+        await slider.fill("12");
+        await panel.getByText("Fixture Scorer",{exact:true}).waitFor();
       }
-      const primaryTabs=await sectionNav.getByRole("button").evaluateAll(buttons=>buttons.map(button=>({
-        section:button.getAttribute("data-section"),top:button.getBoundingClientRect().top,
-      })));
-      if(primaryTabs.map(tab=>tab.section).join()!=="overview,stats,lineups,timeline,h2h" ||
-          primaryTabs.some(tab=>tab.top!==primaryTabs[0].top))throw Error("Primary match tabs should share one row");
-      console.log("Checking "+width+"px "+language+" "+mode);
-      for(const tab of tabs) {
-        const button=centre.locator('[data-section="'+tab+'"]');
-        if(tab==="form" || tab==="standings") {
-          await scoreHeader.locator("summary").click();
-          if(!await button.isVisible())throw Error("Additional match tab did not open: "+tab);
-        }
-        await button.click();
-        if(await button.getAttribute("aria-pressed")!=="true") throw new Error("Tab not selected: "+tab);
-        if((tab==="form" || tab==="standings") && await scoreHeader.locator("details").getAttribute("open")!==null) {
-          throw Error("Additional match tabs menu did not close");
-        }
-        await panel.locator(":scope > div").first().waitFor({state:"visible"});
-        const bounds=await centre.evaluate(el=>{
-          const box=el.getBoundingClientRect();
-          return {left:box.left+window.scrollX,right:box.right+window.scrollX};
-        });
-        if(bounds.left < -1 || bounds.right>width+1) throw new Error("Centre overflow: "+width+" "+language+" "+tab+" "+JSON.stringify(bounds));
-        const contentOverflow=await panel.evaluate(el=>el.scrollWidth>el.clientWidth+2);
-        if(contentOverflow) throw new Error("Unexpected panel overflow: "+width+" "+language+" "+tab);
-        if(mode==="loaded"&&tab==="lineups") {
-          const pitch=await checkPitch(panel,language,"4-3-3","O. Bennett");
-          const portrait=pitch.locator('img[src="/api/player-image/1"]');
-          await portrait.scrollIntoViewIfNeeded();
-          await portrait.waitFor({state:"visible"});
-          await portrait.evaluate(img=>img.decode());
-          if(!(await portrait.evaluate(img=>img.complete&&img.naturalWidth>0)))throw Error("Portrait failed to render");
-          const missing=pitch.getByRole("listitem").filter({hasText:language==="fa"?"نام بسیار طولانی":"J. Mendez"});
-          await missing.scrollIntoViewIfNeeded();
-          await missing.locator("img").waitFor({state:"detached"});
-          const label=missing.locator("bdi").last();
-          if(!await label.isVisible() || (language==="fa" && !await label.evaluate(el=>el.scrollWidth>el.clientWidth && getComputedStyle(el).textOverflow==="ellipsis"))) {
-            throw Error("Missing portrait or long-name fallback is unreadable");
-          }
-          if(width===390||width===1440) {
-            await panel.getByRole("region",{name:language==="fa"?"ترکیب و چیدمان":"Team lineup and formation"})
-              .screenshot({path:"match-centre-screenshots/"+width+"-"+language+"-home-pitch.png",animations:"disabled",
-                style:"header.fixed, .bottom-nav-dock { opacity: 0 !important }"});
-          }
-          await panel.getByRole("button").nth(1).click();
-          await checkPitch(panel,language,"4-4-2","A. Hughes");
-        }
-        if((width===390||width===1440)&&mode==="loaded"||width===390&&mode==="empty") {
-          await centre.screenshot({path:"match-centre-screenshots/"+width+"-"+language+"-"+mode+"-"+tab+".png",animations:"disabled"});
-        }
+      if(tab==="lineups") await checkHomeAndAway(panel,language,"4-3-3","4-4-2");
+      if(width===390 || width===1440) {
+        await centre.screenshot({path:"match-centre-screenshots/"+width+"-"+language+"-"+tab+".png",animations:"disabled",style:screenshotStyle});
       }
     }
-    for (const [home,away] of [["4-2-3-1","3-5-2"],["5-3-2","3-4-3"],["4-1-4-1","4-1-2-2-1"]]) {
-      state=withFormations(home,away,language);
-      await page.goto(url,{waitUntil:"domcontentloaded"});
-      const centre=page.getByRole("region",{name:"Match Intelligence",exact:true});
-      const panel=centre.getByTestId("match-centre-panel");
-      await centre.and(page.locator('[lang="'+language+'"]')).waitFor({state:"visible"});
-      await panel.and(page.locator('[aria-busy="false"]')).waitFor({state:"visible"});
-      await centre.locator('[data-section="lineups"]').click();
-      await checkPitch(panel,language,home,"O. Bennett");
-      await panel.getByRole("button").nth(1).click();
-      await checkPitch(panel,language,away,"A. Hughes");
+    const bounds=await centre.boundingBox();
+    if(!bounds || bounds.x < -1 || bounds.x+bounds.width>width+1)throw Error("Match centre escaped the viewport");
+
+    if(width===320 || width===1024) {
+      state=empty;
+      const noDataCentre=await openCentre(page,language);
+      await checkChrome(noDataCentre,language);
+      for(const tab of tabs) await selectTab(noDataCentre,tab);
     }
-    if(errors.length) throw new Error(errors.join("\n"));
+
+    if(width===320 && language==="en" || width===1440 && language==="fa") {
+      for(const [home,away] of [["4-2-3-1","3-5-2"],["5-3-2","3-4-3"],["4-1-4-1","4-1-2-2-1"]]) {
+        state=fixtureWithContent(home,away,language);
+        const formationCentre=await openCentre(page,language);
+        await checkHomeAndAway(await selectTab(formationCentre,"lineups"),language,home,away);
+      }
+    }
+    if(errors.length) throw Error(errors.join("\n"));
     await page.close();
-    console.log("All tabs verified at "+width+"px "+language+" loaded/empty");
+    console.log("Verified one match centre and eight tabs at "+width+"px "+language);
+  }
+
+  if(widths.includes(390)) {
+    const page=await browser.newPage({viewport:{width:390,height:900},reducedMotion:"reduce"});
+    let state=fixtureWithContent("4-3-3","4-4-2","en");
+    const errors=await setup(page,"en",()=>state);
+    state={...state,match:{...state.match,status:"SCHEDULED",kickoffAt:new Date(Date.now()+3600_000).toISOString()},live:null};
+    const editorCentre=await openCentre(page,"en");
+    await editorCentre.getByText("Score picks are revealed at kickoff.",{exact:true}).waitFor();
+    const homeScore=editorCentre.getByRole("textbox",{name:"CI Home",exact:true});
+    const awayScore=editorCentre.getByRole("textbox",{name:"CI Away",exact:true});
+    await homeScore.fill("۲");
+    await awayScore.fill("1");
+    await selectTab(editorCentre,"stats");
+    await selectTab(editorCentre,"predictions");
+    if(await homeScore.inputValue()!=="2" || await awayScore.inputValue()!=="1")throw Error("Prediction draft was lost when switching tabs");
+    let saved=false;
+    await page.route("**/api/predictions",async route=>{
+      const pick=route.request().postDataJSON();
+      saved=pick.homeGoals===2 && pick.awayGoals===1;
+      await route.fulfill({json:{ok:true}});
+    });
+    await editorCentre.getByRole("button",{name:"Save prediction",exact:true}).click();
+    await editorCentre.getByRole("button",{name:"Saved",exact:true}).waitFor();
+    if(!saved || page.url()!==url)throw Error("Inline prediction was not saved in place");
+    if(errors.length) throw Error(errors.join("\n"));
+    await page.close();
+  }
+
+  if(widths.includes(1024)) {
+    const page=await browser.newPage({viewport:{width:1024,height:900},reducedMotion:"reduce"});
+    const state=fixtureWithContent("4-3-3","4-4-2","en");
+    const errors=await setup(page,"en",()=>state);
+    await page.goto(origin+"/matches?tab=live",{waitUntil:"domcontentloaded"});
+    await page.locator('[data-match-id="9876543210"] article').first().click();
+    const dialog=page.getByRole("dialog",{name:"Match details",exact:true});
+    const centre=dialog.getByRole("region",{name:"Match Intelligence",exact:true});
+    await centre.waitFor();
+    await checkChrome(centre,"en");
+    await centre.getByText("Fixture Predictor",{exact:true}).waitFor();
+    await selectTab(centre,"stats");
+    await dialog.getByRole("button",{name:"Close",exact:true}).click();
+    await dialog.waitFor({state:"detached"});
+    if(errors.length) throw Error(errors.join("\n"));
+    await page.close();
+    console.log("Verified the matches-list modal entry point");
   }
 } finally {await browser.close();}
