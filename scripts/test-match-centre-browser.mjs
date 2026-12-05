@@ -10,6 +10,12 @@ const now = new Date().toISOString();
 const populated = {...payload, live:{...payload.live, updatedAt:now,lineups:{confirmed:true,home:{formation:"4-3-3",players,substitutes:[{id:90,name:"Reserve Player",number:19}]},away:{formation:"4-4-2",players,substitutes:[]}}},historical:{...payload.historical,providerHistory:{source:"sportsapi",updatedAt:now,form:{home:{results:["W","D","W","L","W"],fixtures:[]},away:{results:["L","W","D","W","D"],fixtures:[]}},duel:{homeWins:7,draws:3,awayWins:4}},standingsVerified:true,standingsUpdatedAt:now,standings:[{rank:1,team:payload.match.homeTeam,played:12,wins:8,draws:3,losses:1,goalDifference:11,points:27},{rank:2,team:payload.match.awayTeam,played:12,wins:7,draws:3,losses:2,goalDifference:8,points:24}]}};
 const empty={...payload,live:null,historical:null,availability:{}};
 const tabs=["overview","timeline","stats","lineups","form","h2h","standings"];
+const listing=await fetch(origin+"/api/matches?limit=50").then(r=>r.json());
+const matchIds=new Set(listing.matches.map(m=>m.providerMatchId));
+for(const id of ["9876543211","9876543213","9876543215"])if(!matchIds.has(id))throw Error("Missing date-window fixture: "+id);
+for(const id of ["9876543212","9876543214"])if(matchIds.has(id))throw Error("Out-of-window fixture: "+id);
+const portraitResponse=await fetch(origin+"/api/player-image/1");
+if(portraitResponse.status!==200||portraitResponse.headers.get("content-type")!=="image/webp"||(await portraitResponse.arrayBuffer()).byteLength<16)throw Error("Local portrait HTTP check failed");
 const browser=await chromium.launch({headless:true});
 await mkdir("match-centre-screenshots",{recursive:true});
 try {
@@ -46,6 +52,11 @@ try {
         const contentOverflow=await panel.evaluate(el=>el.scrollWidth>el.clientWidth+2);
         if(contentOverflow) throw new Error("Unexpected panel overflow: "+width+" "+language+" "+tab);
         if(mode==="loaded"&&tab==="lineups") {
+          const portrait=panel.locator('img[src="/api/player-image/1"]').first();
+          await portrait.scrollIntoViewIfNeeded();
+          await portrait.waitFor({state:"visible"});
+          await portrait.evaluate(img=>img.decode());
+          if(!(await portrait.evaluate(img=>img.complete&&img.naturalWidth>0)))throw Error("Portrait failed to render");
           await panel.getByRole("button").nth(1).click();
           if(await panel.getByText("4-4-2",{exact:true}).count()===0) throw new Error("Away formation did not update");
         }

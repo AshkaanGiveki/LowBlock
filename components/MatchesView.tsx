@@ -95,7 +95,7 @@ export function MatchesView({
       .sort(
         (a, b) =>
           Number(!isGlobal(a.leagueCode)) - Number(!isGlobal(b.leagueCode)) ||
-          new Date(a.kickoffAt).getTime() - new Date(b.kickoffAt).getTime() ||
+          (tab === "started" ? -1 : 1) * (new Date(a.kickoffAt).getTime() - new Date(b.kickoffAt).getTime()) ||
           a.providerMatchId.localeCompare(b.providerMatchId),
       );
   }, [matches, selected, showAllMatches, tab, now]);
