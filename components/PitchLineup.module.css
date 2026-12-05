@@ -160,7 +160,7 @@
 .picture {
   position: relative;
   isolation: isolate;
-  overflow: hidden;
+  overflow: visible;
   width: 100%;
   aspect-ratio: 1;
   border: 2px solid color-mix(in srgb, var(--player-card-accent), #f4f7f3 28%);
