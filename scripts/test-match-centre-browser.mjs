@@ -14,6 +14,13 @@ const listing=await fetch(origin+"/api/matches?limit=50").then(r=>r.json());
 const matchIds=new Set(listing.matches.map(m=>m.providerMatchId));
 for(const id of ["9876543211","9876543213","9876543215"])if(!matchIds.has(id))throw Error("Missing date-window fixture: "+id);
 for(const id of ["9876543212","9876543214"])if(matchIds.has(id))throw Error("Out-of-window fixture: "+id);
+// With provider keys empty, WebSocket disabled, no Redis service and the
+// archive timestamp a day old, both routes must still expose all received data.
+const archived=await fetch(origin+"/api/matches/9876543211/intelligence").then(r=>r.json());
+if(archived.match?.status!=="FINISHED"||!archived.availability?.stats||!archived.availability?.lineups||!archived.availability?.incidents||archived.live?.score?.home!==2)throw Error("Durable yesterday archive unavailable without provider");
+const legacy=await fetch(origin+"/api/matches/9876543211/analytics").then(r=>r.json());
+if(!legacy.liveDetails?.lineups?.home?.players?.length||!legacy.liveDetails?.stats?.length||!legacy.liveDetails?.incidents?.length)throw Error("Legacy historical drawer lost archived details");
+console.log("Yesterday's persistent details verified with upstream and Redis disabled");
 const portraitResponse=await fetch(origin+"/api/player-image/1");
 if(portraitResponse.status!==200||portraitResponse.headers.get("content-type")!=="image/webp"||(await portraitResponse.arrayBuffer()).byteLength<16)throw Error("Local portrait HTTP check failed");
 const browser=await chromium.launch({headless:true});

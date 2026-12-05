@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db/mongo";
 import { hydrateMatchTeams } from "./matchTeams";
-import { readCachedLiveMatch } from "@/lib/football/intelligence/liveCache";
 
 
 /**
@@ -28,7 +27,7 @@ export async function readMatchIntelligence(
   const preferredProvider = requestedProvider || (["api-football", "football-api", "current"].includes(process.env.FOOTBALL_DATA_PROVIDER ?? "") ? "football-api" : "sportsapi");
   try {
     const db = await getDb();
-    const [match, insights, cachedLive] = await Promise.all([
+    const [match, insights, durableDetails] = await Promise.all([
       db.collection<any>("matches").findOne(
         { provider: preferredProvider, providerMatchId: matchId, duplicateOf: { $exists: false }, rawApiResponse: { $exists: true }, $nor: [{ leagueCode: "TR_SC", "rawApiResponse.league.id": 207 }, ...WOMENS_FIXTURE_MONGO_EXCLUSIONS] },
         { projection: { _id: 0, provider: 1, providerMatchId: 1, leagueCode: 1, kickoffAt: 1, status: 1, homeTeam: 1, awayTeam: 1, homeGoals: 1, awayGoals: 1, elapsed: 1, homePenaltyGoals: 1, awayPenaltyGoals: 1 } },
@@ -36,18 +35,18 @@ export async function readMatchIntelligence(
       db.collection<any>("footballMatchIntelligence")
         .find({ _id: { $in: [preferredProvider + ":" + matchId] } }, { projection: { provider: 1, local: 1, h2h: 1, providerHistory: 1, standings: 1, standingsVerified: 1, standingsUpdatedAt: 1, localUpdatedAt: 1 } })
         .limit(2).toArray(),
-      readCachedLiveMatch(matchId),
+      preferredProvider==="sportsapi"
+        ? db.collection<any>("matchDetails").findOne(
+            { matchId, provider:"sportsapi" },
+            { projection: { _id:0,provider:1,score:1,incidents:1,stats:1,lineups:1,updatedAt:1,channelArchive:1 } },
+          )
+        : Promise.resolve(null),
     ]);
     if (!match || (requestedProvider && match.provider !== requestedProvider)) return NextResponse.json({ error: "Match not found" }, { status: 404 });
     await hydrateMatchTeams(db,match);
-    const details = match.provider === "sportsapi" && cachedLive
-      ? cachedLive
-      : match.provider === "sportsapi"
-        ? await db.collection<any>("matchDetails").findOne(
-            { matchId, provider: "sportsapi" },
-            { projection: { _id: 0, provider: 1, score: 1, incidents: 1, stats: 1, lineups: 1, updatedAt: 1 } },
-          )
-        : null;
+    // Mongo is authoritative for all detail fields. A partial or expired Redis
+    // snapshot must never hide an archived lineup, statistic or incident.
+    const details = match.provider === "sportsapi" ? durableDetails : null;
 
     // Provider IDs are not interchangeable. SportsAPI snapshots must never be
     // attached to an API-Football fixture with a coincidentally equal ID.

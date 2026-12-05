@@ -20,6 +20,14 @@ const match = {
   homeGoals: 1,
   awayGoals: 0,
 };
+const durableDetails={
+  provider:"sportsapi",
+  score:{home:1,away:0,status:"LIVE",elapsed:35},
+  stats:[{groupName:"General",items:[{name:"Shots",home:4,away:2}]}],
+  incidents:[{id:"goal-1",type:"goal",time:20}],
+  lineups:{confirmed:true,home:{players:[{id:1,name:"Home player"}],substitutes:[]},away:{players:[{id:2,name:"Away player"}],substitutes:[]}},
+  updatedAt:"2026-11-15T12:30:00Z",
+};
 function request(etag?: string) {
   return new Request("http://localhost/api/matches/777/intelligence", {
     headers: etag ? { "If-None-Match": etag } : {},
@@ -45,20 +53,25 @@ describe("quota-free Match Intelligence reader", () => {
         findOne: async () => {
           calls.push(name);
           if (name === "matches") return match;
+          if (name === "matchDetails") return durableDetails;
           return null;
         },
       }),
     });
   });
 
-  it("reads cached football snapshots without querying matchDetails or contacting SportsAPI", async () => {
+  it("reads complete durable football snapshots without consulting Redis or SportsAPI", async () => {
     const response = await GET(request(), params);
     expect(response.status).toBe(200);
     const data = await response.json();
     expect(data.live.score.home).toBe(1);
     expect(data.availability.form).toBe(true);
     expect(data.availability.standings).toBe(false);
-    expect(calls).not.toContain("matchDetails");
+    expect(calls).toContain("matchDetails");
+    expect(data.availability.lineups).toBe(true);
+    expect(data.availability.stats).toBe(true);
+    expect(data.availability.incidents).toBe(true);
+    expect(mockReadCachedLive).not.toHaveBeenCalled();
     expect(response.headers.get("etag")).toMatch(/^"[a-f0-9]{64}"$/);
   });
 
@@ -101,16 +114,19 @@ describe("quota-free Match Intelligence reader", () => {
     expect(mockGetDb).not.toHaveBeenCalled();
   });
 
-  it("does not allow a stale live cache to override a canonical final result", async () => {
+  it("does not allow an old stored live score to override a canonical final result", async () => {
     mockGetDb.mockResolvedValue({
       collection: (name: string) => ({
-        findOne: async () => name === "matches" ? { ...match, status: "FINISHED", homeGoals: 3, awayGoals: 2 } : null,
+        findOne: async () => name === "matches" ? { ...match, status: "FINISHED", homeGoals: 3, awayGoals: 2 } : name === "matchDetails" ? durableDetails : null,
         find: () => ({ limit: () => ({ toArray: async () => [] }) }),
       }),
     });
     const response = await GET(request(), params);
     const payload = await response.json();
     expect(payload.live.score).toMatchObject({ home: 3, away: 2, status: "FINISHED" });
+    expect(payload.live.lineups).toEqual(durableDetails.lineups);
+    expect(payload.live.stats).toEqual(durableDetails.stats);
+    expect(mockReadCachedLive).not.toHaveBeenCalled();
   });
 
 });

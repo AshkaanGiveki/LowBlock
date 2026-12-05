@@ -1,11 +1,13 @@
 import { WOMENS_FIXTURE_MONGO_EXCLUSIONS } from "@/lib/football/fixtureEligibility";
 import { getSportsApiWsManager, isSportsApiRealtimeEnabled } from "./ws";
 import { getDb } from "@/lib/db/mongo";
+import { missingArchiveChannels } from "./archiveMerge";
 
 let isStarted = false;
 let refreshTimer: NodeJS.Timeout | null = null;
 let syncInFlight: Promise<void> | null = null;
 const managedChannels = new Set<string>();
+const finalReplayAt=new Map<string,number>();
 const MAX_TRACKED_MATCHES = 32;
 const LIVE_WINDOW_BEFORE_MS = 3 * 60 * 60_000;
 const LIVE_WINDOW_AFTER_MS = 5 * 60 * 60_000;
@@ -62,6 +64,35 @@ async function performActiveMatchSubscriptionSync(): Promise<void> {
       desired.add(`match:${matchId}:stats`);
       desired.add(`match:${matchId}:lineups`);
       // No odds channels. LowBlock is a points-based prediction game.
+    }
+    // A finished fixture may have missed its last lineup/statistics snapshot.
+    // Use only spare capacity, within the same total fixture/channel bound.
+    // Retry missing rich channels once after finalization; no REST requests.
+    for(const [channel,at] of finalReplayAt)if(now-at>LIVE_WINDOW_AFTER_MS)finalReplayAt.delete(channel);
+    const spare=MAX_TRACKED_MATCHES-matches.length;
+    if(spare>0){
+      const finals=await db.collection<any>("matches").find({
+        provider:"sportsapi",duplicateOf:{$exists:false},rawApiResponse:{$exists:true},
+        $nor:[{leagueCode:"TR_SC","rawApiResponse.league.id":207},...WOMENS_FIXTURE_MONGO_EXCLUSIONS],
+        status:"FINISHED",kickoffAt:{$gte:fromTime,$lte:new Date(now)}
+      }).project({providerMatchId:1}).sort({kickoffAt:-1}).limit(64).toArray();
+      const details=await db.collection<any>("matchDetails").find({provider:"sportsapi",matchId:{$in:finals.map(x=>String(x.providerMatchId))}},{projection:{matchId:1,lineups:1,stats:1}}).toArray();
+      const byId=new Map(details.map(x=>[String(x.matchId),x]));
+      let selected=0;
+      for(const fixture of finals){
+        if(selected>=spare)break;
+        const id=String(fixture.providerMatchId),missing=missingArchiveChannels(byId.get(id));
+        if(!/^\d+$/.test(id)||!missing.length)continue;
+        selected++;
+        for(const kind of missing){
+          const channel="match:"+id+":"+kind;
+          desired.add(channel);
+          if(!finalReplayAt.has(channel)){
+            finalReplayAt.set(channel,now);
+            if(managedChannels.has(channel)){ws.unsubscribeFromChannel(channel);managedChannels.delete(channel)}
+          }
+        }
+      }
     }
     for (const channel of managedChannels) {
       if (!desired.has(channel)) {
@@ -149,6 +180,7 @@ export function stopSportsApiBackgroundService(): void {
   const ws = getSportsApiWsManager();
   for (const channel of managedChannels) ws.unsubscribeFromChannel(channel);
   managedChannels.clear();
+  finalReplayAt.clear();
   ws.unsubscribeFromChannel("live-scores");
   ws.unsubscribeFromChannel("live-scores:football");
   ws.disconnect();
