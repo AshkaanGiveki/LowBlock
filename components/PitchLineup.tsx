@@ -1,16 +1,13 @@
 "use client";
 
-import { useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { useState, type CSSProperties } from "react";
 import clsx from "clsx";
-import { twMerge } from "tailwind-merge";
 import { TeamCrest } from "./TeamCrest";
 import { PlayerPortrait } from "./PlayerPortrait";
+import { formationRows } from "@/lib/football/intelligence/presentation";
 import { teamName } from "@/lib/football/team-names";
-
-function cn(...inputs: (string | undefined | null | false)[]) {
-  return twMerge(clsx(inputs));
-}
+import { formatNumber } from "@/lib/text";
+import styles from "./PitchLineup.module.css";
 
 type Player = {
   id: number;
@@ -20,114 +17,196 @@ type Player = {
   position?: string;
 };
 
-type TeamColors = {
-  primary: string;
-  secondary: string;
-  text: string;
+type Side = "home" | "away";
+type Language = "fa" | "en";
+type Translate = (fa: string, en: string) => string;
+
+type Staff = string | { name?: string; shortName?: string };
+type TeamIdentity = {
+  id?: number;
+  name?: string;
+  faName?: string;
+  logo?: string | null;
+  logoUrl?: string | null;
+  teamColors?: { primary?: string; secondary?: string };
+  colors?: { primary?: string; secondary?: string };
+  manager?: Staff;
+  coach?: Staff;
 };
 
-const FALLBACK_HOME_COLORS: TeamColors = { primary: "#10b981", secondary: "#064e3b", text: "#ffffff" };
-const FALLBACK_AWAY_COLORS: TeamColors = { primary: "#e7f4ee", secondary: "#64748b", text: "#07100c" };
-
-function safeColor(value: unknown, fallback: string) {
-  return typeof value === "string" && /^#[0-9a-f]{3,8}$/i.test(value) ? value : fallback;
-}
-
-function getTeamColors(team: any, isHome: boolean): TeamColors {
-  const raw = team?.teamColors || team?.colors || {};
-  const fallback = isHome ? FALLBACK_HOME_COLORS : FALLBACK_AWAY_COLORS;
-  return {
-    primary: safeColor(raw.primary, fallback.primary),
-    secondary: safeColor(raw.secondary, fallback.secondary),
-    text: safeColor(raw.text, fallback.text),
-  };
-}
+type TeamLineup = {
+  players?: Player[];
+  substitutes?: Player[];
+  formation?: string;
+  managerName?: string;
+  manager?: Staff;
+  coach?: Staff;
+};
 
 type LineupProps = {
-  lineups: any;
-  match: any;
-  language: "fa" | "en";
-  t: (fa: string, en: string) => string;
+  lineups?: ({ confirmed?: boolean } & Partial<Record<Side, TeamLineup>>) | null;
+  match: { homeTeam?: TeamIdentity; awayTeam?: TeamIdentity; provider?: "sportsapi" | "football-api" };
+  language: Language;
+  t: Translate;
   incidents: any[];
+  showSquad?: boolean;
 };
 
-export function PitchLineup({ lineups, match, language, t, incidents }: LineupProps) {
-  const [activeSide, setActiveSide] = useState<"home" | "away">("home");
+function teamColors(team: TeamIdentity | undefined, side: Side): CSSProperties {
+  const colors = team?.teamColors ?? team?.colors;
+  const valid = (color?: string) => typeof color === "string" && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(color);
+  return {
+    "--kit-color": valid(colors?.primary) ? colors?.primary : side === "home" ? "#1465e5" : "#b72e55",
+    "--kit-secondary": valid(colors?.secondary) ? colors?.secondary : side === "home" ? "#1b9cf8" : "#ea577f",
+  } as CSSProperties;
+}
 
-  if (!lineups || (!lineups.home?.players?.length && !lineups.away?.players?.length)) {
-    return <div className="rounded-[24px] border border-dashed border-[#1a382d] p-12 text-center text-sm text-white/40">{t("ترکیب تیم‌ها هنوز در دسترس نیست.", "Lineups are not available yet.")}</div>;
+function staffName(staff?: Staff) {
+  return typeof staff === "string" ? staff.trim() : staff?.name?.trim() || staff?.shortName?.trim();
+}
+
+function splitPlayers(players: Player[], counts: number[]) {
+  let index = 0;
+  return counts.map(count => {
+    const row = players.slice(index, index + count);
+    index += count;
+    return row;
+  }).reverse();
+}
+
+function playerNumber(number: Player["number"], language: Language) {
+  if (typeof number === "number") return formatNumber(number, language);
+  if (number && /^\d+$/.test(number) && language === "fa") {
+    return number.replace(/\d/g, digit => formatNumber(Number(digit), language));
+  }
+  return number;
+}
+
+const sides: Side[] = ["home", "away"];
+
+export function PitchLineup({ lineups, match, language, t, incidents, showSquad = false }: LineupProps) {
+  const [selected, setSelected] = useState<Side>("home");
+  const side = lineups?.[selected]?.players?.length ? selected : sides.find(s => lineups?.[s]?.players?.length);
+  const lineup = side && lineups?.[side];
+
+  if (!side || !lineup?.players?.length) {
+    return (
+      <div className={styles.empty}>
+        <strong>{t("ترکیب هنوز در دسترس نیست", "Lineups not available yet")}</strong>
+        <p>{t("ترکیب واقعی پس از دریافت از ارائه‌دهنده نمایش داده خواهد شد.", "Starting players and formations will appear once received from the provider.")}</p>
+      </div>
+    );
   }
 
-  const currentTeam = activeSide === "home" ? lineups.home : lineups.away;
-  const isHome = activeSide === "home";
-  const homeName = teamName(language, match.homeTeam?.id, match.homeTeam?.name, match.provider, match.homeTeam?.faName);
-  const awayName = teamName(language, match.awayTeam?.id, match.awayTeam?.name, match.provider, match.awayTeam?.faName);
+  const teams = { home: match.homeTeam, away: match.awayTeam };
+  const names = {
+    home: teamName(language, teams.home?.id ?? 0, teams.home?.name ?? "", match.provider, teams.home?.faName) || t("میزبان", "Home"),
+    away: teamName(language, teams.away?.id ?? 0, teams.away?.name ?? "", match.provider, teams.away?.faName) || t("مهمان", "Away"),
+  };
+  const team = teams[side];
+  const crest = team?.logoUrl || team?.logo;
+  const manager = lineup.managerName?.trim() || staffName(lineup.manager) || staffName(lineup.coach) || staffName(team?.manager) || staffName(team?.coach);
+  const counts = formationRows(lineup.formation, 11);
+  const pitchRows = counts && lineup.players.length === 11 && splitPlayers(lineup.players, counts);
+  const sideIncidents = incidents.filter(incident => incident.isHome === (side === "home"));
 
   return (
-    <div className="space-y-4">
-      <div className="mb-2 flex rounded-xl border border-white/5 bg-black/40 p-1">
-        <TeamTab active={isHome} onClick={() => setActiveSide("home")} crest={<TeamCrest name={homeName} logo={match.homeTeam.logoUrl || match.homeTeam.logo} className="!h-6 !w-6 shrink-0 object-contain" />} name={homeName} />
-        <TeamTab active={!isHome} onClick={() => setActiveSide("away")} crest={<TeamCrest name={awayName} logo={match.awayTeam.logoUrl || match.awayTeam.logo} className="!h-6 !w-6 shrink-0 object-contain" />} name={awayName} />
-      </div>
-
-      <div className="relative isolate w-full overflow-hidden rounded-[30px] border border-white/10 bg-[#050807] px-1 py-3 shadow-[0_24px_80px_rgba(0,0,0,0.58)] sm:px-3 sm:py-5">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_48%,rgba(183,255,77,0.08),transparent_58%)]" />
-        <div className="relative aspect-[4/5] w-full">
-          <img src="/images/pitch-field-v2.png" alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-contain" />
-          <AnimatePresence mode="wait">
-            <motion.div key={activeSide} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }} className="absolute inset-[10%_8%_17%] flex flex-col justify-between py-1 sm:inset-[10%_9%_16%] sm:py-2">
-              {renderPitchRows(currentTeam, isHome, incidents, language, getTeamColors(isHome ? match.homeTeam : match.awayTeam, isHome))}
-            </motion.div>
-          </AnimatePresence>
+    <div className={clsx(styles.lineup, showSquad && styles.withSquad)} dir={language === "fa" ? "rtl" : "ltr"} lang={language}>
+      <section className={styles.board} aria-label={t("ترکیب و چیدمان", "Team lineup and formation")}>
+        <div className={styles.switcher} role="group" aria-label={t("انتخاب تیم", "Choose team")}>
+          {sides.map(s => (
+            <button key={s} type="button" className={styles.teamTab} aria-pressed={side === s}
+              onClick={() => setSelected(s)} disabled={!lineups?.[s]?.players?.length} title={names[s]}>
+              <span aria-hidden="true"><TeamCrest name={names[s]} logo={teams[s]?.logoUrl || teams[s]?.logo} className={styles.tabCrest} /></span>
+              <bdi>{names[s]}</bdi>
+            </button>
+          ))}
         </div>
-        <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 text-[8px] font-black uppercase tracking-[0.35em] text-white/30">{isHome ? t("چیدمان میزبان","Home formation") : t("چیدمان مهمان","Away formation")}</div>
-      </div>
 
-      {currentTeam?.substitutes?.length > 0 && (
-        <div className="mt-4">
-          <div className="mb-2 px-2 text-xs font-bold uppercase tracking-wider text-white/50">{t("بازیکنان ذخیره", "Substitutes")}</div>
-          <div className="no-scrollbar flex gap-4 overflow-x-auto px-2 pb-2">
-            {currentTeam.substitutes.map((sub: Player) => (
-              <div key={sub.id} className="flex w-12 shrink-0 flex-col items-center">
-                <div className="relative mb-1 flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-[#112a1e] shadow-sm">
-                  <PlayerPortrait id={sub.id} name={sub.shortName||sub.name} number={sub.number} className="h-full w-full"/>
-                  {incidents.filter((incident: any) => incidentMatchesPlayer(incident, sub, isHome)).map((incident: any, index: number) => {
-                    const incoming = incident.playerInName === sub.name || incident.playerInName === sub.shortName;
-                    const kind = getIncidentKind(incident);
-                    return <span key={`${incident.id}-${index}`} title={kind} className={cn("absolute -right-1 -top-1 z-10 flex h-4 w-4 items-center justify-center rounded-full border bg-[#07100c]/95 shadow-md", kind === "substitution" ? incoming ? "border-emerald-300/70" : "border-rose-300/70" : "border-white/30")}><IncidentIcon kind={kind} direction={incoming ? "in" : "out"} /></span>;
-                  })}
-                </div>
-                <div className="w-full truncate text-center text-[9px] font-bold text-white/90">{sub.shortName || sub.name}</div>
-              </div>
-            ))}
+        {pitchRows ? (
+          <div className={styles.field} data-rows={pitchRows.length} dir="ltr" role="group"
+            aria-label={t("چیدمان شماتیک بازیکنان", "Schematic player formation")} style={teamColors(team, side)}>
+            <div className={styles.rows}>
+              {pitchRows.map((row, i) => (
+                <ul key={i} className={styles.row} data-count={row.length}>
+                  {row.map((player, j) => (
+                    <PitchPlayer key={player.id ?? j} player={player} incidents={sideIncidents} language={language}
+                      goalkeeper={i === pitchRows.length - 1} />
+                  ))}
+                </ul>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className={styles.empty}>
+            <strong>{t("چیدمان کامل موجود نیست", "Formation unavailable")}</strong>
+            <p>{t("بازیکنان دریافت‌شده در فهرست نمایش داده شده‌اند.", "Received players are shown in the squad list.")}</p>
+          </div>
+        )}
+
+        <div className={styles.info}>
+          <div className={styles.identity}>
+            <span aria-hidden="true"><TeamCrest name={names[side]} logo={crest} className={styles.infoCrest} /></span>
+            <div className={styles.identityText}>
+              <bdi className={styles.teamName} title={names[side]}>{names[side]}</bdi>
+              <p className={styles.manager} title={manager}>
+                {t("سرمربی", "Manager")}{manager ? <><span aria-hidden="true"> · </span><bdi>{manager}</bdi></> : <span> –</span>}
+              </p>
+            </div>
+          </div>
+          <div className={styles.formation}>
+            <span className="sr-only">{t("چیدمان تیم", "Formation")}</span>
+            <svg viewBox="0 0 24 20" width="22" height="19" fill="currentColor" aria-hidden="true">
+              <circle cx="4" cy="14" r="2.3" /><circle cx="12" cy="14" r="2.3" /><circle cx="20" cy="14" r="2.3" />
+              <circle cx="7" cy="8" r="1.6" /><circle cx="17" cy="8" r="1.6" /><circle cx="12" cy="5" r="1.6" />
+            </svg>
+            <strong dir="ltr">{counts ? lineup.formation : "–"}</strong>
           </div>
         </div>
+      </section>
+
+      {(showSquad || !pitchRows) ? (
+        <aside className={styles.squad}>
+          <div className={styles.squadHeading}>
+            <h4>{t("بازیکنان اصلی", "Starting players")}</h4>
+            {showSquad && <p>{lineups?.confirmed === true ? t("ترکیب تأیید شده", "Confirmed lineup") : t("ترکیب تأیید نشده", "Lineup not confirmed")}</p>}
+          </div>
+          <SquadList players={lineup.players} />
+          {!!lineup.substitutes?.length && <>
+            <h4 className={styles.reserveHeading}>{t("بازیکنان ذخیره", "Substitutes")}</h4>
+            <SquadList players={lineup.substitutes} incidents={sideIncidents} />
+          </>}
+        </aside>
+      ) : !!lineup.substitutes?.length && (
+        <aside className={styles.squad}>
+          <h4>{t("بازیکنان ذخیره", "Substitutes")}</h4>
+          <SquadList players={lineup.substitutes} incidents={sideIncidents} compact />
+        </aside>
       )}
     </div>
   );
 }
 
-function TeamTab({ active, onClick, crest, name }: { active: boolean; onClick: () => void; crest: React.ReactNode; name: string }) {
-  return <button type="button" aria-pressed={active} onClick={onClick} className={cn("flex min-w-0 flex-1 items-center justify-center gap-2 rounded-lg px-2 py-2 text-xs font-bold transition-all", active ? "border border-[#10b981]/30 bg-[#10b981]/20 text-[#10b981] shadow-sm" : "text-white/40 hover:text-white")}>{crest}<span className="min-w-0 truncate">{name}</span></button>;
-}
-
-function renderPitchRows(team: any, isHome: boolean, incidents: any[], language: string, teamColors: TeamColors) {
-  const formation = team.formation || "4-3-3";
-  const numbers = [1, ...formation.split("-").map(Number)];
-  const players = team.players || [];
-  const rows = [];
-  let currentIndex = 0;
-  for (const count of numbers) {
-    if (currentIndex >= players.length) break;
-    rows.push(players.slice(currentIndex, currentIndex + count));
-    currentIndex += count;
-  }
-
-  return [...rows].reverse().map((rowPlayers, rowIndex) => (
-    <div key={rowIndex} dir="rtl" className="flex w-full items-center justify-center gap-2 px-1 sm:gap-4 sm:px-3">
-      {rowPlayers.map((player: Player) => <PitchPlayer key={player.id} player={player} isHome={isHome} incidents={incidents} language={language} rowCount={rowPlayers.length} teamColors={teamColors} />)}
-    </div>
-  ));
+function SquadList({ players, incidents = [], compact = false }: { players: Player[]; incidents?: any[]; compact?: boolean }) {
+  return (
+    <ul className={clsx(styles.squadList, compact && styles.compactList)}>
+      {players.map((player, i) => (
+        <li key={player.id ?? i}>
+          <span className={styles.squadPortrait}>
+            <PlayerPortrait id={player.id} name={player.name} number={player.number} className="h-8 w-8" />
+            <span className={styles.reserveBadges}>
+              {incidents.filter(incident => incidentMatchesPlayer(incident, player)).map((incident, index) => (
+                <IncidentIcon key={incident.id ?? index} kind={getIncidentKind(incident)}
+                  direction={matchesName(incident.playerInName, player) ? "in" : "out"} />
+              ))}
+            </span>
+          </span>
+          <bdi>{compact ? player.shortName || player.name : player.name}</bdi>
+          {!compact && player.position && <span className={styles.position}>{player.position}</span>}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 type IncidentKind = "goal" | "assist" | "card" | "own_goal" | "penalty_miss" | "substitution" | "var" | "injury" | "other";
@@ -164,43 +243,48 @@ function IncidentIcon({ kind, direction }: { kind: IncidentKind; direction?: "in
   );
 }
 
-function incidentMatchesPlayer(incident: any, player: Player, isHome: boolean) {
-  if (incident.isHome !== isHome) return false;
-  const names = [player.name, player.shortName].filter(Boolean).map(String);
-  return [incident.playerName, incident.playerInName, incident.playerOutName, incident.assistName]
-    .filter(Boolean)
-    .some((name) => names.includes(String(name)));
+function matchesName(name: unknown, player: Player) {
+  return Boolean(name && (name === player.name || name === player.shortName));
 }
 
-function PitchPlayer({ player, isHome, incidents, language, rowCount, teamColors }: { player: Player; isHome: boolean; incidents: any[]; language: string; rowCount: number; teamColors: TeamColors }) {
-  const playerIncidents = incidents.filter((incident: any) => incident.isHome === isHome && (incident.playerName === player.name || incident.playerName === player.shortName || incident.playerInName === player.name || incident.playerInName === player.shortName || incident.playerOutName === player.name || incident.playerOutName === player.shortName || incident.assistName === player.name || incident.assistName === player.shortName));
-  const cards = playerIncidents.filter((incident: any) => incident.type === "card");
-  const isSubIn = playerIncidents.some((incident: any) => incident.type === "substitution" && (incident.playerInName === player.name || incident.playerInName === player.shortName));
-  const isSubOut = playerIncidents.some((incident: any) => incident.type === "substitution" && (incident.playerOutName === player.name || incident.playerOutName === player.shortName));
-  const incidentKinds = playerIncidents.flatMap((incident: any) => {
-    const kinds: IncidentKind[] = [];
-    const isAssister = incident.assistName === player.name || incident.assistName === player.shortName;
-    const isPrimaryPlayer = incident.playerName === player.name || incident.playerName === player.shortName || incident.playerInName === player.name || incident.playerInName === player.shortName || incident.playerOutName === player.name || incident.playerOutName === player.shortName;
-    if (isAssister) kinds.push("assist");
-    if (isPrimaryPlayer && incident.type !== "card") kinds.push(getIncidentKind(incident));
-    return kinds;
-  }).filter((kind, index, list) => list.indexOf(kind) === index).slice(0, 3);
-  const cardWidth = rowCount <= 2 ? "w-[82px] sm:w-[100px]" : rowCount <= 3 ? "w-[68px] sm:w-[86px]" : rowCount <= 4 ? "w-[58px] sm:w-[74px]" : "w-[49px] sm:w-[64px]";
+function incidentMatchesPlayer(incident: any, player: Player) {
+  return [incident.playerName, incident.playerInName, incident.playerOutName, incident.assistName]
+    .some(name => matchesName(name, player));
+}
+
+function PitchPlayer({ player, incidents, goalkeeper, language }: { player: Player; incidents: any[]; goalkeeper: boolean; language: Language }) {
+  const relevant = incidents.filter(incident => incidentMatchesPlayer(incident, player));
+  const cards = relevant.filter(incident => incident.type === "card");
+  const kinds = new Set<IncidentKind>();
+  let substitution: "in" | "out" | undefined;
+  for (const incident of relevant) {
+    if (matchesName(incident.assistName, player)) kinds.add("assist");
+    if (matchesName(incident.playerInName, player)) substitution = "in";
+    if (matchesName(incident.playerOutName, player)) substitution = "out";
+    if (matchesName(incident.playerName, player) && incident.type !== "card") kinds.add(getIncidentKind(incident));
+  }
+  if (substitution) kinds.add("substitution");
+  const badges = [...kinds].slice(0, 3);
+  const number = playerNumber(player.number, language);
 
   return (
-    <div className={cn("group relative flex shrink-0 flex-col items-center", cardWidth)}>
-      {incidentKinds.length > 0 && <div className="absolute -right-1 -top-1 z-20 flex items-center gap-px rounded-full border border-white/20 bg-[#07100c]/95 px-1 py-0.5 shadow-md">{incidentKinds.map((kind) => <IncidentIcon key={kind} kind={kind} />)}</div>}
-
-      {(isSubIn || isSubOut) && !incidentKinds.includes("substitution") && <div className={cn("absolute -left-1 top-1/2 z-20 flex h-4 w-4 -translate-y-1/2 items-center justify-center rounded-full border bg-[#07100c]/95 shadow-md", isSubIn ? "border-emerald-300/60" : "border-rose-300/60")}><IncidentIcon kind="substitution" direction={isSubIn ? "in" : "out"} /></div>}
-
-      {cards.length > 0 && <div className="absolute -bottom-1 -right-1 z-20 flex items-center gap-0.5 rounded-full border border-white/20 bg-[#07100c]/95 px-1 py-0.5 shadow-lg">{cards.map((card: any, index: number) => <span key={`card-${index}`} title={card.cardType || "card"} className={cn("h-3.5 w-2.5 rounded-[3px] border border-white/80 shadow-[0_2px_4px_rgba(0,0,0,0.8)]", card.cardType === "red" ? "bg-rose-500" : card.cardType === "yellow_red" ? "bg-gradient-to-b from-amber-300 to-rose-500" : "bg-amber-300")} />)}</div>}
-
-      <div className="relative z-10 flex h-9 w-9 items-center justify-center overflow-visible rounded-full border-2 bg-[#07100c] p-0.5 shadow-[0_7px_16px_rgba(0,0,0,0.65)] transition-transform duration-200 group-hover:-translate-y-1 sm:h-11 sm:w-11" style={{ borderColor: teamColors.primary, boxShadow: `0 0 18px ${teamColors.primary}55` }}>
-        <PlayerPortrait id={player.id} name={player.shortName||player.name} number={player.number} className="h-full w-full"/>
-        {player.number && <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full border border-white/50 text-[7px] font-black leading-none" style={{ backgroundColor: teamColors.primary, color: teamColors.text }}>{player.number}</span>}
+    <li className={clsx(styles.player, goalkeeper && styles.goalkeeper)} title={player.name}>
+      <div className={styles.card}>
+        <div className={styles.frame}>
+          <div className={styles.picture}>
+            <PlayerPortrait id={player.id} name={player.shortName || player.name} variant="pitch" />
+            <span className={styles.ribbon} aria-hidden="true" />
+            {number != null && number !== "" && <bdi className={styles.number}>{number}</bdi>}
+          </div>
+          <bdi className={styles.playerName}>{player.shortName || player.name}</bdi>
+        </div>
       </div>
-
-      <div className="relative z-10 mt-1 w-full min-w-0 truncate px-0.5 text-center text-[8px] font-black leading-tight text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] sm:text-[9px]">{player.shortName || player.name}</div>
-    </div>
+      {badges.length > 0 && <span className={styles.badges}>{badges.map(kind => (
+        <IncidentIcon key={kind} kind={kind} direction={substitution} />
+      ))}</span>}
+      {cards.length > 0 && <span className={clsx(styles.badges, styles.cards)}>
+        {cards.map((card, i) => <span key={card.id ?? i} className={styles.booking} title={card.cardType || "card"} data-color={card.cardType} />)}
+      </span>}
+    </li>
   );
 }

@@ -69,6 +69,9 @@ export function normalizeLineups(input:any,prior:LiveLineups|null):LiveLineups|n
   if(!record(root))return prior;
   const side=(key:"home"|"away")=>{
     const x=root[key],old=prior?.[key];
+    const managerName = text(x?.managerName) ?? text(x?.manager?.name) ?? text(x?.manager)
+      ?? text(x?.coach?.name) ?? text(x?.coach) ?? old?.managerName;
+    const manager = managerName ? { managerName } : {};
     const list=Array.isArray(x?.players)?x.players:[];
     const players:LiveLineupPlayer[]=[], subs:LiveLineupPlayer[]=[];
     const seen=new Set<number>();
@@ -82,8 +85,8 @@ export function normalizeLineups(input:any,prior:LiveLineups|null):LiveLineups|n
     for(const item of list.slice(0,60))add(item,item?.substitute===true);
     if(Array.isArray(x?.substitutes))for(const item of x.substitutes.slice(0,60))add(item,true);
     // Empty frames and one-sided refreshes must not erase a real lineup.
-    if(!players.length)return old??{players:[],substitutes:[]};
-    return {formation:text(x?.formation)??old?.formation,players,substitutes:subs.length?subs:old?.substitutes??[]};
+    if(!players.length)return {...(old??{players:[],substitutes:[]}),...manager};
+    return {formation:text(x?.formation)??old?.formation,...manager,players,substitutes:subs.length?subs:old?.substitutes??[]};
   };
   const home=side("home"),away=side("away");
   return home.players.length||away.players.length?{confirmed:root.confirmed===true||prior?.confirmed===true,home,away}:prior;

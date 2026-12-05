@@ -24,4 +24,12 @@ describe("provider normalization",()=>{
  it("does not reopen terminal score snapshots",()=>{
   expect(preserveFinalScore({status:"FINISHED",home:1,away:0,elapsed:90},"LIVE")).toBe(true);
  });
+ it("preserves supplied manager names across squad refreshes",()=>{
+  const home={formation:"4-3-3",players:[{id:1,name:"Home"}],manager:{name:" O. Bennett "}};
+  const away={players:[{id:2,name:"Away"}],coach:"A. Hughes"};
+  const normalized=normalizeLineups({home,away},null);
+  expect(normalized?.home.managerName).toBe("O. Bennett");
+  expect(normalized?.away.managerName).toBe("A. Hughes");
+  expect(normalizeLineups({home:{players:home.players}},normalized)?.home.managerName).toBe("O. Bennett");
+ });
 });

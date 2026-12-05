@@ -55,18 +55,17 @@ export type LiveLineupPlayer = {
   substitute?: boolean;
 };
 
+type LiveTeamLineup = {
+  formation?: string;
+  managerName?: string;
+  players: LiveLineupPlayer[];
+  substitutes: LiveLineupPlayer[];
+};
+
 export type LiveLineups = {
   confirmed: boolean;
-  home: {
-    formation?: string;
-    players: LiveLineupPlayer[];
-    substitutes: LiveLineupPlayer[];
-  };
-  away: {
-    formation?: string;
-    players: LiveLineupPlayer[];
-    substitutes: LiveLineupPlayer[];
-  };
+  home: LiveTeamLineup;
+  away: LiveTeamLineup;
 };
 
 export type LiveOddsChoice = {

@@ -7,11 +7,13 @@ export function mergeArchivedLineups(previous:LiveLineups|null|undefined,incomin
  if(!previous)return incoming;
  const choose=(side:"home"|"away")=>{
    const old=previous[side],next=incoming[side];
-   if(!next?.players?.length)return old;
-   if(!old?.players?.length)return next;
-   if(next.players.length<old.players.length || (previous.confirmed&&!incoming.confirmed&&old.players.length>=11))return old;
+   const managerName=next?.managerName??old?.managerName;
+   const manager=managerName?{managerName}:{};
+   if(!next?.players?.length)return {...old,...manager};
+   if(!old?.players?.length)return {...next,...manager};
+   if(next.players.length<old.players.length || (previous.confirmed&&!incoming.confirmed&&old.players.length>=11))return {...old,...manager};
    const ids=new Set(next.players.map(p=>p.id));
-   return {...next,formation:next.formation??old.formation,substitutes:(next.substitutes?.length?next.substitutes:old.substitutes??[]).filter(p=>!ids.has(p.id))};
+   return {...next,...manager,formation:next.formation??old.formation,substitutes:(next.substitutes?.length?next.substitutes:old.substitutes??[]).filter(p=>!ids.has(p.id))};
  };
  return {confirmed:previous.confirmed||incoming.confirmed,home:choose("home"),away:choose("away")};
 }

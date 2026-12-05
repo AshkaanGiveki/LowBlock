@@ -1,13 +1,20 @@
 "use client";
 import {useState} from "react";
-export function PlayerPortrait({id,name,number,className=""}:{id:unknown;name?:string;number?:string|number;className?:string}){
+import clsx from "clsx";
+import styles from "./PitchLineup.module.css";
+
+type PortraitProps = {id:unknown;name?:string;number?:string|number;className?:string;variant?:"avatar"|"pitch"};
+
+export function PlayerPortrait({id,name,number,className="",variant="avatar"}:PortraitProps){
  const valid=/^[1-9]\d{0,12}$/.test(String(id??""));
- return <Portrait key={String(id)} id={valid?String(id):null} name={name} number={number} className={className}/>;
+ return <Portrait key={String(id)} id={valid?String(id):null} name={name} number={number} className={className} variant={variant}/>;
 }
-function Portrait({id,name,number,className}:{id:string|null;name?:string;number?:string|number;className:string}){
+function Portrait({id,name,number,className,variant}:Omit<PortraitProps,"id"> & {id:string|null}){
  const [failed,setFailed]=useState(false);
- return <span className={"relative isolate inline-grid shrink-0 place-items-center overflow-hidden rounded-full bg-[#163c2b] text-white "+className}>
-  <span aria-hidden="true" className="text-xs font-black">{number??name?.trim().slice(0,1)??"?"}</span>
-  {id&&!failed&&<img src={"/api/player-image/"+id} alt={name??""} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full rounded-full object-cover object-top bg-[#163c2b]" onError={()=>setFailed(true)}/>}
+ const pitch=variant==="pitch";
+ const initial=Array.from(name?.trim()||"?")[0];
+ return <span className={clsx("relative isolate inline-grid shrink-0 place-items-center overflow-hidden text-white",pitch?styles.portrait:"rounded-full bg-[#163c2b]",className)}>
+  <span aria-hidden="true" className={pitch?styles.initial:"text-xs font-black"}>{pitch?initial:number??initial}</span>
+  {id&&!failed&&<img src={"/api/player-image/"+id} alt={pitch?"":name??""} loading="lazy" decoding="async" className={clsx("absolute inset-0 h-full w-full object-cover object-top",pitch?styles.photo:"rounded-full bg-[#163c2b]")} onError={()=>setFailed(true)}/>}
  </span>;
 }

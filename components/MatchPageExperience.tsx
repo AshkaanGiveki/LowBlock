@@ -40,7 +40,7 @@ export function MatchPageExperience({ match, initial, leagueName, leagueFaName, 
   const hasScore = match.homeGoals != null && match.awayGoals != null;
 
   return (
-    <main lang={language} dir={fa ? "rtl" : "ltr"} className="relative min-h-screen overflow-hidden px-4 pb-28 pt-24 md:px-8 md:pt-28">
+    <main lang={language} dir={fa ? "rtl" : "ltr"} className="relative min-h-screen overflow-clip px-4 pb-28 pt-24 md:px-8 md:pt-28">
       <div className="pointer-events-none absolute left-1/2 top-0 h-[34rem] w-[54rem] -translate-x-1/2 rounded-full bg-brand/[.08] blur-3xl" />
       <div className="relative mx-auto max-w-6xl">
         <div className="mb-5 flex items-center justify-between gap-4 text-xs font-bold text-white/45">

@@ -15,6 +15,10 @@ describe("durable match archive",()=>{
   expect(missingArchiveChannels({lineups:result,stats:[{items:[1]}]})).toEqual([]);
   expect(missingArchiveChannels({lineups:null,stats:[]})).toEqual(["lineups","stats"]);
  });
+ it("retains manager metadata when a later lineup omits it",()=>{
+  const previous={...complete,home:{...complete.home,managerName:"O. Bennett"}};
+  expect(mergeArchivedLineups(previous,complete)?.home.managerName).toBe("O. Bennett");
+ });
  it("retains unrelated statistics groups and updates only matching aggregate items",()=>{
   const old=[{groupName:"General",items:[{name:"Shots",home:1,away:0},{name:"Possession",home:"60%",away:"40%"}]}];
   expect(mergeArchivedStats(old,[{groupName:"General",items:[{name:"Shots",home:3,away:2}]}])[0].items).toEqual([{name:"Shots",home:3,away:2},{name:"Possession",home:"60%",away:"40%"}]);

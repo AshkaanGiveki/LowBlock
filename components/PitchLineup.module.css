@@ -1,0 +1,353 @@
+.lineup {
+  display: grid;
+  min-width: 0;
+  width: min(100%, 37rem);
+  margin-inline: auto;
+  gap: 1rem;
+  align-items: start;
+}
+
+.board {
+  min-width: 0;
+  container-type: inline-size;
+  overflow: hidden;
+  border: 1px solid #ffffff12;
+  border-radius: 1.4rem;
+  background: #080f13;
+  color: #f8fafc;
+  box-shadow: 0 16px 38px #0005;
+}
+
+.switcher {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  margin: clamp(8px, 2.4%, 14px) clamp(8px, 3.2%, 18px) 0;
+  border: 1px solid #ffffff23;
+  border-radius: 2rem;
+  background: #151d21;
+}
+
+.teamTab {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(5px, 2cqi, 13px);
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: inherit;
+  color: #e3e8ec;
+  font-size: clamp(.72rem, 3vw, 1rem);
+  font-weight: 650;
+  transition: background-color .18s, border-color .18s;
+}
+
+.teamTab[aria-pressed="true"] {
+  border-color: #54ed7f;
+  background: linear-gradient(180deg, #274c37, #142c22);
+  box-shadow: inset 0 0 10px #4cd36d50, 0 1px 5px #0004;
+  color: white;
+}
+
+.teamTab:focus-visible {
+  z-index: 1;
+  outline: 2px solid #b0ffc7;
+  outline-offset: 2px;
+}
+
+.teamTab:disabled {
+  opacity: .48;
+}
+
+.teamTab bdi,
+.teamName,
+.manager,
+.playerName {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabCrest,
+.infoCrest {
+  flex: none;
+  width: 27px !important;
+  height: 27px !important;
+  border-radius: 50%;
+  font-size: .68rem;
+  object-fit: contain;
+}
+
+.field {
+  position: relative;
+  isolation: isolate;
+  container-type: inline-size;
+  aspect-ratio: 100 / 128;
+  margin-top: -5px;
+  background: #194412 url("/images/lineup-stadium.webp") center / 100% 100% no-repeat;
+}
+
+.field::before {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #080f13, transparent 10%, transparent 90%, #080f13 100%);
+  content: "";
+}
+
+.rows {
+  position: absolute;
+  inset: 12% 0 7%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.row {
+  display: flex;
+  width: 92%;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  margin-inline: auto;
+  padding: 0;
+  list-style: none;
+}
+
+.row[data-count="1"] { justify-content: center; }
+.row[data-count="2"] { width: 53%; }
+.row[data-count="3"] { width: 74%; }
+.row[data-count="5"] { width: 96%; }
+
+.field[data-rows="4"] .rows { inset-block: 14.5% 6.3%; }
+.field[data-rows="4"] .row:first-child[data-count="3"] .player:nth-child(2) { transform: translateY(-2.6cqi); }
+.field[data-rows="4"] .row:nth-child(2)[data-count="3"] { width: 70%; }
+.field[data-rows="4"] .goalkeeper { width: 17cqi; }
+.field[data-rows="5"] { aspect-ratio: 100 / 137; }
+.field[data-rows="6"] { aspect-ratio: 100 / 151; }
+.field:is([data-rows="5"], [data-rows="6"]) .row:first-child { margin-top: -2cqi; }
+
+.player {
+  position: relative;
+  width: 15.8%;
+  width: 15.8cqi;
+  flex: none;
+  min-width: 0;
+}
+
+.field[data-rows="5"] .player { width: 15.2cqi; }
+.field[data-rows="6"] .player { width: 14.4cqi; }
+
+.goalkeeper {
+  --kit-color: #129c48;
+  --kit-secondary: #36e773;
+}
+
+.card {
+  padding: 1px;
+  border-radius: 50% 50% 2.6cqi 2.6cqi / 39% 39% 13% 13%;
+  background: linear-gradient(155deg, #d8f6ff 3%, color-mix(in srgb, var(--kit-color), #96e5ff 48%) 37%, var(--kit-color) 66%, #78ee75 94%);
+  box-shadow: 0 5px 10px #0009;
+}
+
+.frame {
+  overflow: hidden;
+  border-radius: inherit;
+  background: #070f17;
+}
+
+.picture {
+  position: relative;
+  isolation: isolate;
+  aspect-ratio: 1.08;
+}
+
+.picture > .portrait {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 50% 70%, color-mix(in srgb, var(--kit-color), #192d3e 60%), #101c27 68%, #09121c);
+}
+
+.photo {
+  background: #132431;
+}
+
+.initial {
+  display: grid;
+  width: 53%;
+  aspect-ratio: 1;
+  place-items: center;
+  border: 1px solid #e1faff42;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #a5e9ff35, #10243b77);
+  color: #e8f4fd;
+  font-size: clamp(.75rem, 5cqi, 1.85rem);
+  font-weight: 750;
+  line-height: 1;
+  text-shadow: 0 2px 3px #0006;
+}
+
+.ribbon {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(0deg, #070f17, transparent 26%),
+    linear-gradient(152deg, transparent 72%, color-mix(in srgb, var(--kit-secondary), #162034 15%) 73%, var(--kit-color) 88%, #070f17 99%);
+}
+
+.number {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  min-width: 32%;
+  max-width: 70%;
+  overflow: hidden;
+  padding: 2px 4px 1px;
+  border-radius: 0 1em .3em 0;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--kit-color), #07121e 23%), color-mix(in srgb, var(--kit-color), #07121e 64%));
+  color: white;
+  font-size: clamp(.64rem, 3.65cqi, 1.3rem);
+  font-weight: 800;
+  line-height: 1;
+  text-align: center;
+  text-shadow: 0 1px 3px #000;
+}
+
+.playerName {
+  padding: .18em .22em .28em;
+  background: linear-gradient(180deg, #0d1a26, #050e16);
+  color: #fff;
+  font-size: clamp(.625rem, 2.75cqi, 1rem);
+  font-weight: 700;
+  line-height: 1.22;
+  text-align: center;
+}
+
+.badges {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid #ffffff38;
+  border-radius: 6px;
+  background: #071219f2;
+  box-shadow: 0 2px 5px #0008;
+}
+
+.cards { top: auto; right: 0; bottom: -3px; }
+.booking { width: 6px; height: 9px; border-radius: 2px; background: #fcd34d; }
+.booking[data-color="red"] { background: #fb4f63; }
+.booking[data-color="yellow_red"] { background: linear-gradient(#fcd34d 50%, #fb4f63 50%); }
+
+.info {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(6px, 3%, 14px);
+  margin: -2% 2.4% 2.4%;
+  padding: clamp(8px, 2.4%, 14px);
+  border: 1px solid #ffffff16;
+  border-radius: clamp(.85rem, 4vw, 1.35rem);
+  background: linear-gradient(135deg, #1a2828, #121a21 60%);
+  box-shadow: 0 6px 16px #0005;
+}
+
+.identity {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: clamp(6px, 3%, 12px);
+}
+
+.infoCrest {
+  width: clamp(30px, 8.5vw, 44px) !important;
+  height: clamp(30px, 8.5vw, 44px) !important;
+}
+
+.identityText { min-width: 0; }
+.teamName { font-size: clamp(.78rem, 3.4vw, 1.1rem); font-weight: 750; }
+.manager { color: #bbc7d0; font-size: clamp(.65rem, 2.85vw, .89rem); }
+
+.formation {
+  display: flex;
+  max-width: 43%;
+  flex: none;
+  align-items: center;
+  gap: clamp(4px, 1.2vw, 10px);
+  padding: 6px clamp(7px, 2vw, 12px);
+  border: 1px solid #ffffff26;
+  border-radius: 2rem;
+  background: #0c151c8c;
+}
+
+.formation svg { flex: none; color: #72ef96; }
+.formation strong {
+  overflow: hidden;
+  font-size: clamp(.72rem, 3.2vw, 1rem);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty,
+.squad {
+  min-width: 0;
+  border: 1px solid #ffffff14;
+  border-radius: 1.15rem;
+  background: #101b1b;
+  color: #f5faf8;
+}
+
+.empty { padding: 2rem 1rem; text-align: center; }
+.empty p { margin-top: .5rem; color: #bdc9c4; font-size: .83rem; }
+.board .empty { margin: .75rem; }
+.board .empty + .info { margin-top: .75rem; }
+
+.squad { margin-inline: .5rem; padding: .9rem; }
+.squad h4 { font-size: .88rem; font-weight: 750; }
+.squadHeading p { margin-top: .15rem; color: #bdc9c4; font-size: .73rem; }
+.reserveHeading { margin-top: 1rem; }
+.squadList { margin-top: .5rem; list-style: none; }
+.squadList li {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: .55rem;
+  padding-block: .35rem;
+  font-size: .78rem;
+}
+.squadList li + li { border-top: 1px solid #ffffff12; }
+.squadList bdi { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.squadPortrait { position: relative; display: flex; flex: none; }
+.reserveBadges { position: absolute; inset-block-start: 0; inset-inline-end: 0; display: flex; border-radius: 5px; background: #071219; }
+.position { margin-inline-start: auto; color: #bdc9c4; font-size: .7rem; }
+.compactList { display: flex; gap: .85rem; overflow-x: auto; }
+.compactList li { width: 3.25rem; flex: none; flex-direction: column; text-align: center; }
+.compactList li + li { border-top: 0; }
+.compactList bdi { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (min-width: 640px) {
+  .squad { margin-inline: 0; }
+}
+
+@media (min-width: 1000px) {
+  .withSquad {
+    width: min(100%, 60rem);
+    grid-template-columns: minmax(0, 37rem) minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .teamTab { transition: none; }
+}

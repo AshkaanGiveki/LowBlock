@@ -1,28 +1,33 @@
 "use client";
-import { PlayerPortrait } from "./PlayerPortrait";
+import { PitchLineup } from "./PitchLineup";
 
-import { useId, useState, type ReactNode } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Activity, ArrowDownUp, BarChart3, CircleDot, Clock3, Flag, Info, Radio, Shield, Shirt, Swords, Trophy, Users, type LucideIcon } from "lucide-react";
+import { Activity, ArrowDownUp, BarChart3, Bell, ChevronLeft, CircleDot, Clock3, Ellipsis, Flag, Info, Radio, Shield, Shirt, Swords, Trophy, type LucideIcon } from "lucide-react";
 import { TeamCrest } from "@/components/TeamCrest";
 import { formatNumber } from "@/lib/text";
 import { teamName } from "@/lib/football/team-names";
-import { comparisonShares, eventMinute, formationRows, matchPhase } from "@/lib/football/intelligence/presentation";
+import { getLeague } from "@/lib/football/leagues";
+import { comparisonShares, eventMinute, matchPhase } from "@/lib/football/intelligence/presentation";
 import type { MatchIntel, Section } from "@/components/MatchIntelligence";
 
 type Lang = "fa" | "en";
 type T = (fa: string, en: string) => string;
 type Team = { id?: number; name?: string; faName?: string; logo?: string | null; logoUrl?: string | null };
 type Context = { language: Lang; t: T; home: Team; away: Team };
-const tabs: { id: Section; fa: string; en: string; icon: LucideIcon }[] = [
-  {id:"overview",fa:"خلاصه",en:"Overview",icon:Activity},
-  {id:"timeline",fa:"رویدادها",en:"Timeline",icon:Clock3},
-  {id:"stats",fa:"آمار",en:"Statistics",icon:BarChart3},
-  {id:"lineups",fa:"ترکیب",en:"Lineups",icon:Shirt},
-  {id:"form",fa:"فرم تیم‌ها",en:"Form",icon:Activity},
-  {id:"h2h",fa:"تقابل‌ها",en:"H2H",icon:Swords},
-  {id:"standings",fa:"جدول لیگ",en:"Standings",icon:Trophy},
+const tabs: { id: Section; fa: string; en: string }[] = [
+  {id:"overview",fa:"خلاصه",en:"Overview"},
+  {id:"stats",fa:"آمار",en:"Stats"},
+  {id:"lineups",fa:"ترکیب",en:"Lineups"},
+  {id:"timeline",fa:"رویدادها",en:"Events"},
+  {id:"h2h",fa:"تقابل‌ها",en:"H2H"},
 ];
+const moreTabs = [
+  {id:"form",fa:"فرم تیم‌ها",en:"Form",icon:Activity},
+  {id:"standings",fa:"جدول لیگ",en:"Standings",icon:Trophy},
+] as const;
 const surface = "min-w-0 rounded-[1.35rem] border border-white/[.09] bg-[#101d17] shadow-[inset_0_1px_0_rgba(255,255,255,.025)]";
 const homeColor = "#63e6a5", awayColor = "#91bbf8";
 const num = (v: any, language: Lang) => v === null || v === undefined || v === "" ? "–" : typeof v === "number" && Number.isFinite(v) ? formatNumber(v,language,{maximumFractionDigits:2}) : typeof v === "string" ? v : "–";
@@ -74,17 +79,6 @@ function Timeline({events,ctx,compact=false}:{events:any[];ctx:Context;compact?:
   const shown=compact?sorted.slice(0,3):sorted.filter(e=>filter==="all"||e.type===(filter==="goals"?"goal":filter==="cards"?"card":"substitution"));
   return <div className="space-y-3">{!compact&&<><Heading icon={Clock3} title={ctx.t("داستان مسابقه","The match story")} detail={ctx.t("جدیدترین رویدادها در ابتدا","Latest events first")}/><div className="flex flex-wrap gap-2">{([{id:"all",label:ctx.t("همه","All")},{id:"goals",label:ctx.t("گل‌ها","Goals")},{id:"cards",label:ctx.t("کارت‌ها","Cards")},{id:"subs",label:ctx.t("تعویض‌ها","Subs")}] as const).map(f=><button type="button" key={f.id} aria-pressed={filter===f.id} onClick={()=>setFilter(f.id)} className={"rounded-full border px-3 py-2 text-xs font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-200 "+(filter===f.id?"border-emerald-300/30 bg-emerald-300/10 text-emerald-200":"border-white/10 bg-white/[.03] text-white/65 hover:text-white")}>{f.label}</button>)}</div></>}{shown.length===0?<Empty icon={Flag} title={ctx.t("رویدادی در این دسته نیست","No events in this category")} description={ctx.t("دسته دیگری را انتخاب کنید.","Choose a different event filter.")}/>:<ol className={surface+" divide-y divide-white/[.06] overflow-hidden"}>{shown.map((e,i)=>{const team=e.isHome===true?ctx.home:e.isHome===false?ctx.away:null;return <li key={e.id||i} className="grid grid-cols-[3rem_2.5rem_minmax(0,1fr)] items-start gap-2 px-3 py-4 sm:gap-3 sm:px-5"><div dir="ltr" className="pt-3 text-center text-sm font-black tabular-nums text-white/70">{eventMinute(e)??"–"}</div><span className="grid h-10 w-10 place-items-center rounded-xl border border-white/10 bg-white/[.045]"><EventGlyph event={e}/></span><div className="min-w-0"><div className="flex flex-wrap items-center justify-between gap-1"><p className="text-xs font-black text-emerald-200">{eventLabel(e,ctx.t)}</p>{team&&<span className="max-w-full truncate text-[11px] text-white/55">{name(team,ctx.language)}</span>}</div><p className="mt-1 break-words text-sm font-bold text-white">{e.type==="substitution"?(e.playerInName||e.playerName||"–"):e.playerName||e.detail||eventLabel(e,ctx.t)}</p>{e.type==="substitution"&&e.playerOutName&&<p className="mt-1 text-xs text-white/55">{ctx.t("خروج","Off")}: {e.playerOutName}</p>}{e.assistName&&<p className="mt-1 text-xs text-white/55">{ctx.t("پاس گل","Assist")}: {e.assistName}</p>}{e.score?.home!=null&&e.score?.away!=null&&<span dir="ltr" className="mt-2 inline-block rounded-lg bg-white/[.07] px-2 py-1 text-xs font-black tabular-nums">{num(e.score.home,ctx.language)} : {num(e.score.away,ctx.language)}</span>}</div></li>})}</ol>}</div>;
 }
-function Lineups({lineups,ctx}:{lineups:any;ctx:Context}) {
-  const [selected,setSelected]=useState<"home"|"away">("home");
-  const side=lineups?.[selected]?.players?.length?selected:lineups?.home?.players?.length?"home":lineups?.away?.players?.length?"away":selected;
-  const team=lineups?.[side], players:any[]=team?.players??[];
-  if(!lineups||!players.length)return <Empty icon={Shirt} title={ctx.t("ترکیب هنوز در دسترس نیست","Lineups not available yet")} description={ctx.t("ترکیب واقعی پس از دریافت از ارائه‌دهنده نمایش داده خواهد شد.","Starting players and formations will appear once received from the provider.")}/>;
-  const rows=formationRows(team.formation,players.length);
-  let index=0;
-  const pitchRows=rows?.map(count=>{const row=players.slice(index,index+count);index+=count;return row;}).reverse();
-  const color=side==="home"?homeColor:awayColor;
-  return <div className="space-y-4"><Heading icon={Shirt} title={ctx.t("ترکیب و چیدمان","The tactical board")} detail={lineups.confirmed===true?ctx.t("ترکیب تأیید شده","Confirmed lineup"):ctx.t("ترکیب تأیید نشده","Lineup not confirmed")}/><div className="grid grid-cols-2 gap-2">{(["home","away"] as const).map(s=><button key={s} type="button" disabled={!lineups[s]?.players?.length} aria-pressed={side===s} onClick={()=>setSelected(s)} className={"flex min-w-0 items-center gap-2 rounded-xl border p-3 text-xs font-bold transition disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-200 "+(side===s?"border-emerald-200/30 bg-emerald-200/10 text-white":"border-white/10 bg-white/[.03] text-white/65")}><Crest team={ctx[s]} language={ctx.language} small/><span className="truncate">{name(ctx[s],ctx.language)}</span></button>)}</div><div className="grid gap-4 lg:grid-cols-2"><section className={surface+" overflow-hidden p-3 sm:p-4"}><div className="mb-3 flex items-center justify-between gap-3"><span className="text-xs font-bold text-white/65">{ctx.t("چیدمان تیم","Formation")}</span><strong dir="ltr" className="rounded-lg bg-white/[.07] px-3 py-1.5 text-sm tabular-nums" style={{color}}>{rows?team.formation:"–"}</strong></div>{pitchRows?<div dir="ltr" aria-label={ctx.t("چیدمان شماتیک بازیکنان","Schematic player formation")} className="relative isolate mx-auto aspect-[4/5] w-full max-w-[25rem] overflow-hidden rounded-2xl border border-emerald-100/20 bg-[repeating-linear-gradient(0deg,#174b35_0%,#174b35_10%,#1a543b_10%,#1a543b_20%)] shadow-inner"><div aria-hidden className="pointer-events-none absolute inset-[5%] rounded-sm border border-emerald-100/35"><div className="absolute inset-x-0 top-1/2 border-t border-emerald-100/35"/><div className="absolute left-1/2 top-1/2 h-[22%] w-[28%] -translate-x-1/2 -translate-y-1/2 rounded-full border border-emerald-100/35"/><div className="absolute left-[23%] right-[23%] top-0 h-[15%] border-x border-b border-emerald-100/35"/><div className="absolute bottom-0 left-[23%] right-[23%] h-[15%] border-x border-t border-emerald-100/35"/></div><div className="absolute inset-[7%_3%] flex flex-col justify-between">{pitchRows.map((row,i)=><div key={i} className="flex justify-center gap-1">{row.map((p:any,j:number)=><div key={p.id??j} className="flex min-w-0 flex-1 flex-col items-center gap-1" title={p.name}><PlayerPortrait id={p.id} name={p.name} number={p.number} className="h-8 w-8 border border-white/60 shadow-[0_3px_12px_#0006] sm:h-10 sm:w-10"/><span className="max-w-full truncate rounded-md bg-[#061a12]/85 px-1 py-0.5 text-[10px] font-bold text-white">{p.shortName||p.name}</span></div>)}</div>)}</div></div>:<Empty icon={Shirt} title={ctx.t("چیدمان کامل موجود نیست","Formation unavailable")} description={ctx.t("بازیکنان دریافت‌شده در فهرست نمایش داده شده‌اند.","Received players are listed without estimating their positions.")}/>}</section><section className={surface+" p-4"}><h4 className="mb-3 flex items-center gap-2 text-sm font-black"><Users size={17} className="text-emerald-200"/>{ctx.t("بازیکنان اصلی","Starting players")}</h4><div className="divide-y divide-white/[.06]">{players.map((p:any,i:number)=><div key={p.id??i} className="flex items-center gap-3 py-2.5 text-sm"><PlayerPortrait id={p.id} name={p.name} number={p.number} className="h-8 w-8"/><span className="min-w-0 flex-1 break-words font-semibold">{p.name}</span>{p.position&&<span className="text-xs text-white/55">{p.position}</span>}</div>)}</div>{team.substitutes?.length>0&&<><h4 className="mb-2 mt-5 text-sm font-black">{ctx.t("بازیکنان ذخیره","Substitutes")}</h4><div className="grid grid-cols-1 gap-1 sm:grid-cols-2">{team.substitutes.map((p:any,i:number)=><div key={p.id??i} className="flex items-center gap-2 rounded-lg bg-white/[.04] p-2 text-xs"><PlayerPortrait id={p.id} name={p.name} number={p.number} className="h-7 w-7"/><span className="min-w-0 break-words">{p.name}</span></div>)}</div></>}</section></div></div>;
-}
 function ResultMark({result,t}:{result:string;t:T}) {
   const label=result==="W"?t("برد","Win"):result==="D"?t("مساوی","Draw"):t("باخت","Loss");
   return <span title={label} aria-label={label} className={"grid h-9 w-9 shrink-0 place-items-center rounded-xl border text-xs font-black "+(result==="W"?"border-emerald-300/25 bg-emerald-300/10 text-emerald-200":result==="D"?"border-white/15 bg-white/[.07] text-white/75":"border-rose-300/25 bg-rose-300/10 text-rose-200")}>{t(result==="W"?"ب":result==="D"?"م":"خ",result)}</span>;
@@ -125,13 +119,108 @@ export function MatchCentreView({match,info,selected,onSelect,loading,error,last
   const statusLabel=phase==="finished"?t("پایان مسابقه","Full time"):phase==="other"?status==="POSTPONED"?t("به تعویق افتاده","Postponed"):t("مسابقه متوقف شده","Match unavailable"):phase==="live"?status==="PAUSED"||status==="HT"?t("وقفه","Break"):status==="SUSPENDED"?t("متوقف","Suspended"):t("در جریان","In play"):t("پیش از بازی","Pre-match");
   const meetings=info?.historical?.local?.h2h??info?.historical?.h2h??[];
   const standings=info?.historical?.standingsVerified===true?info.historical.standings??[]:[];
-  return <section dir={language==="fa"?"rtl":"ltr"} lang={language} aria-label="Match Intelligence" data-testid="match-centre" className="min-w-0 overflow-hidden rounded-[1.6rem] border border-emerald-100/[.12] bg-[#0a130f] text-white shadow-[0_20px_70px_rgba(0,0,0,.28)]">
-    <header className="relative isolate overflow-hidden border-b border-white/[.08] bg-[#0e2118] px-4 pb-5 pt-4 sm:px-7 sm:pb-7 sm:pt-6"><div aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_18%_25%,rgba(99,230,165,.15),transparent_43%),radial-gradient(ellipse_at_85%_45%,rgba(145,187,248,.10),transparent_45%)]"/><div aria-hidden className="pointer-events-none absolute inset-x-[10%] bottom-[-65%] -z-10 h-full rounded-[50%] border border-emerald-100/[.12]"/><div className="flex items-center justify-between gap-2"><span className="flex items-center gap-2 text-[10px] font-black tracking-[.12em] text-emerald-200"><Activity size={17}/> MATCH INTELLIGENCE</span><span className={"inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[10px] font-black "+(phase==="live"?"border-emerald-200/25 bg-emerald-200/10 text-emerald-200":"border-white/10 bg-white/[.05] text-white/75")}><span className={"h-1.5 w-1.5 rounded-full "+(phase==="live"&&!stale&&!error&&Boolean(live)?"bg-emerald-300 motion-safe:animate-pulse":"bg-white/40")}/>{statusLabel}</span></div>
-    {match&&<div dir="ltr" className="mt-6 grid grid-cols-[minmax(0,1fr)_minmax(4.5rem,auto)_minmax(0,1fr)] items-center gap-2 sm:gap-6"><div className="flex min-w-0 flex-col items-center gap-3 text-center"><span className="grid h-16 w-16 place-items-center rounded-[1.2rem] border border-emerald-200/20 bg-black/20 sm:h-24 sm:w-24"><Crest team={ctx.home} language={language}/></span><strong className="break-words text-xs font-black sm:text-base">{name(ctx.home,language)}</strong><span className="text-[10px] text-emerald-200/70">{t("میزبان","Home")}</span></div><div className="text-center"><div className="text-[clamp(1.9rem,5vw,3.5rem)] font-black leading-none tracking-tight tabular-nums text-white">{phase==="scheduled"&&scoreHome==null&&scoreAway==null?<span className="text-xl text-white/60 sm:text-3xl">VS</span>:<>{num(scoreHome,language)}<span className="mx-1 text-white/30">:</span>{num(scoreAway,language)}</>}</div><p className="mt-2 text-xs font-bold text-emerald-200">{phase==="live"&&elapsed!=null?num(elapsed,language)+"′":phase==="scheduled"?date(match.kickoffAt,language,true):statusLabel}</p>{penHome!=null&&penAway!=null&&<p className="mt-1 text-xs text-white/65">{t("پنالتی","Pens")}: {num(penHome,language)} : {num(penAway,language)}</p>}</div><div className="flex min-w-0 flex-col items-center gap-3 text-center"><span className="grid h-16 w-16 place-items-center rounded-[1.2rem] border border-blue-200/20 bg-black/20 sm:h-24 sm:w-24"><Crest team={ctx.away} language={language}/></span><strong className="break-words text-xs font-black sm:text-base">{name(ctx.away,language)}</strong><span className="text-[10px] text-blue-200/70">{t("مهمان","Away")}</span></div></div>}
-    <div role="status" className="mt-5 flex items-center justify-center gap-2 text-center text-[11px] leading-5 text-white/55"><Radio size={13} className="shrink-0"/>{error?t("ارتباط موقتاً قطع است؛ آخرین اطلاعات نمایش داده می‌شود.","Connection interrupted. Showing last known information."):stale?t("داده زنده موجود نیست یا قدیمی است.","Live snapshot is missing or stale."):loading?t("در حال دریافت اطلاعات مسابقه","Loading match information"):lastChecked?t("داده ذخیره‌شده LowBlock","LowBlock cached match data"):t("اطلاعات مسابقه","Match information")}</div></header>
-    <nav aria-label={t("بخش‌های مسابقه","Match sections")} className="grid grid-cols-4 gap-1 border-b border-white/[.08] bg-[#0d1913] p-2 sm:grid-cols-7">{tabs.map(({id:tab,fa,en,icon:Icon})=><button key={tab} type="button" data-section={tab} aria-pressed={selected===tab} aria-controls={id+"-panel"} onClick={()=>onSelect(tab)} className={"relative flex min-h-[58px] min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl border px-1 py-2.5 text-[11px] font-bold leading-tight transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-200 "+(selected===tab?"border-emerald-200/25 bg-emerald-200/10 text-emerald-200":"border-transparent text-white/60 hover:bg-white/[.05] hover:text-white")}><Icon size={19} strokeWidth={selected===tab?2.3:1.7}/><span>{t(fa,en)}</span>{selected===tab&&<span aria-hidden className="absolute bottom-0 h-0.5 w-7 rounded-full bg-emerald-300"/>}</button>)}</nav>
-    <div id={id+"-panel"} data-testid="match-centre-panel" className="min-h-[18rem] p-3 sm:p-5 lg:p-6" aria-busy={loading&&!info}>
-      {loading&&!info?<div role="status" className="space-y-4 motion-safe:animate-pulse"><span className="sr-only">{t("در حال بارگذاری","Loading match information")}</span><div className="h-9 w-40 rounded-xl bg-white/[.07]"/><div className="grid grid-cols-3 gap-2">{[0,1,2].map(i=><div key={i} className="h-20 rounded-xl bg-white/[.05]"/>)}</div><div className="h-36 rounded-2xl bg-white/[.04]"/></div>:!match?<Empty icon={Shield} title={t("مسابقه در دسترس نیست","Match unavailable")} description={t("اطلاعات مسابقه دریافت نشد.","This match could not be loaded.")}/>:<motion.div key={selected} initial={reduced?false:{opacity:0,y:5}} animate={{opacity:1,y:0}} transition={{duration:reduced?0:.2}}>{selected==="overview"?<Overview info={info} ctx={ctx} onSelect={onSelect}/>:selected==="timeline"?<Timeline events={live?.incidents??[]} ctx={ctx}/>:selected==="stats"?<Stats groups={live?.stats??[]} ctx={ctx}/>:selected==="lineups"?<Lineups lineups={live?.lineups} ctx={ctx}/>:selected==="form"?<Form provider={provider} ctx={ctx}/>:selected==="h2h"?<H2H provider={provider} meetings={meetings} ctx={ctx}/>:<Standings rows={standings} updatedAt={info?.historical?.standingsUpdatedAt} ctx={ctx}/>}</motion.div>}
+  const competition = getLeague(match?.leagueCode);
+  const competitionName = language === "fa" ? competition?.faName : competition?.enName;
+  const liveClock = phase === "live" && elapsed != null && !["PAUSED", "HT", "SUSPENDED"].includes(status);
+  const sourceNotice = error ? t("ارتباط موقتاً قطع است؛ آخرین اطلاعات نمایش داده می‌شود.", "Connection interrupted. Showing last known information.")
+    : stale ? t("داده زنده موجود نیست یا قدیمی است.", "Live snapshot is missing or stale.")
+    : loading ? t("در حال دریافت اطلاعات مسابقه", "Loading match information")
+    : null;
+  const control = "grid size-9 shrink-0 place-items-center rounded-full bg-white/[.075] text-white transition-colors hover:bg-white/[.14] focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-300 sm:size-10";
+  const menu = useRef<HTMLDetailsElement>(null);
+  const closeMenu = () => {
+    if (!menu.current) return;
+    menu.current.open = false;
+    menu.current.querySelector("summary")?.focus({preventScroll:true});
+  };
+
+  return <section dir={language === "fa" ? "rtl" : "ltr"} lang={language} aria-label="Match Intelligence" data-testid="match-centre" className="min-w-0 overflow-hidden rounded-[1.4rem] border border-white/[.12] bg-[#0b1115] text-white shadow-[0_20px_70px_rgba(0,0,0,.28)]">
+    <header data-testid="match-score-header" className="bg-[radial-gradient(ellipse_at_50%_0%,#19252c_0%,#0d1419_62%)] px-3 pt-3 sm:px-5 sm:pt-4">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1">
+        <Link href="/matches" prefetch={false} aria-label={t("بازگشت به مسابقه‌ها","Back to matches")} className={control}>
+          <ChevronLeft size={21} className="rtl:rotate-180" />
+        </Link>
+        <div dir="ltr" className="flex items-center justify-center gap-1.5 text-xl font-black tracking-tight sm:text-2xl">
+          <Image src="/lowblock.png" alt="" width={32} height={32} className="size-7 object-contain sm:size-8" />
+          <span>LowBlock</span>
+        </div>
+        <div className="flex items-center justify-end gap-1.5 sm:gap-2">
+          <Link href="/profile" prefetch={false} aria-label={t("حساب کاربری و یادآوری‌ها","Profile and reminders")} className={control}>
+            <Bell size={17} />
+          </Link>
+          <details ref={menu} className="relative z-10"
+            onBlur={event => {
+              if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+            }}
+            onKeyDown={event => {
+              if (event.key === "Escape" && menu.current?.open) {
+                event.preventDefault();
+                closeMenu();
+              }
+            }}>
+            <summary aria-label={t("بخش‌های بیشتر","More match sections")} aria-controls={id+"-more"}
+              className={control + " cursor-pointer list-none scroll-mt-24 [&::-webkit-details-marker]:hidden " + (moreTabs.some(tab => tab.id === selected) ? "ring-1 ring-emerald-300/70" : "")}>
+              <Ellipsis size={19} />
+            </summary>
+            <div id={id+"-more"} className="absolute end-0 top-full mt-2 grid min-w-40 gap-1 rounded-xl border border-white/15 bg-[#172126] p-1.5 shadow-xl">
+              {moreTabs.map(({id: tab, fa, en, icon: Icon}) => (
+                <button key={tab} type="button" data-section={tab} aria-pressed={selected === tab} aria-controls={id+"-panel"}
+                  onClick={() => { onSelect(tab); closeMenu(); }}
+                  className={"flex items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-start text-xs font-semibold hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-300 " + (selected === tab ? "text-emerald-200" : "text-white/85")}>
+                  <Icon size={16} aria-hidden="true" />{t(fa,en)}
+                </button>
+              ))}
+            </div>
+          </details>
+        </div>
+      </div>
+      <span className="sr-only">MATCH INTELLIGENCE</span>
+
+      {match && <div dir="ltr" className="mx-auto mt-3 grid w-full max-w-[38rem] grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)_minmax(0,1fr)] items-end gap-1 text-center sm:mt-4 sm:gap-3">
+        {(["home","score","away"] as const).map(slot => slot === "score" ? (
+          <div key={slot} className="min-w-0 self-center">
+            {competitionName && <bdi className="block text-xs leading-tight text-[#b8c2ca] sm:text-sm">{competitionName}</bdi>}
+            <div className="mt-1 flex min-h-9 items-center justify-center gap-1.5 border-x border-white/20 text-[clamp(1.5rem,6.6vw,2.7rem)] font-black leading-none tabular-nums sm:gap-2.5">
+              {phase === "scheduled" && scoreHome == null && scoreAway == null
+                ? <span className="text-lg text-white/65 sm:text-2xl">VS</span>
+                : <><span>{num(scoreHome,language)}</span><span className="text-white/70">–</span><span>{num(scoreAway,language)}</span></>}
+            </div>
+            <bdi className={"mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold leading-tight sm:gap-1.5 sm:px-2 sm:text-xs " +
+              (phase === "live" && !stale && !error ? "border-[#52ef84]/35 bg-[#176138]/35 text-[#74f29a]" : "border-white/10 bg-white/5 text-white/70")}>
+              {phase === "live" && <span aria-hidden="true" className={"size-1.5 shrink-0 rounded-full " + (!stale && !error ? "bg-[#65f498] motion-safe:animate-pulse" : "bg-white/35")} />}
+              <span>{liveClock ? t("زنده","Live") : phase === "scheduled" ? date(match.kickoffAt,language,true) || statusLabel : statusLabel}</span>
+              {liveClock && <span dir="ltr">{num(elapsed,language)}′</span>}
+            </bdi>
+            {penHome != null && penAway != null && <p className="mt-1 text-[10px] text-white/70">{t("پنالتی","Pens")} <bdi dir="ltr">{num(penHome,language)} – {num(penAway,language)}</bdi></p>}
+          </div>
+        ) : (
+          <div key={slot} className="flex min-w-0 flex-col items-center gap-1.5 sm:gap-2">
+            <TeamCrest name={name(ctx[slot],language)} logo={ctx[slot].logoUrl || ctx[slot].logo}
+              className="!size-11 !rounded-full border border-white/40 bg-[#19252e] p-0.5 shadow-[0_3px_10px_#0008] sm:!size-16" />
+            <bdi className="min-w-0 max-w-full break-words text-xs font-bold leading-tight sm:text-base">{name(ctx[slot],language)}</bdi>
+          </div>
+        ))}
+      </div>}
+
+      <div role="status" className={sourceNotice ? "mt-2 flex items-center justify-center gap-1.5 text-center text-[10px] leading-4 text-white/65" : "sr-only"}>
+        {sourceNotice && <Radio size={12} aria-hidden="true" className="shrink-0" />}
+        {sourceNotice ?? (lastChecked ? t("داده ذخیره‌شده LowBlock","LowBlock cached match data") : t("اطلاعات مسابقه","Match information"))}
+      </div>
+    </header>
+    <nav aria-label={t("بخش‌های مسابقه","Match sections")} className="border-b border-white/[.16] bg-[#0d1419] px-1 pt-2 sm:px-4">
+      <div className="mx-auto grid max-w-[42rem] grid-cols-5">
+        {tabs.map(({id: tab, fa, en}) => (
+          <button key={tab} type="button" data-section={tab} aria-pressed={selected === tab} aria-controls={id+"-panel"} onClick={() => onSelect(tab)}
+            className={"relative min-h-10 min-w-0 scroll-mt-24 break-words px-0.5 py-2 text-[clamp(.65rem,2.8vw,.94rem)] leading-tight transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-300 " +
+              (selected === tab ? "font-bold text-white" : "font-medium text-[#b2bbc6] hover:text-white")}>
+            {t(fa,en)}
+            {selected === tab && <span aria-hidden="true" className="absolute inset-x-1.5 bottom-0 h-[3px] rounded-t-full bg-[#63f58a] sm:inset-x-2.5" />}
+          </button>
+        ))}
+      </div>
+    </nav>
+    <div id={id+"-panel"} data-testid="match-centre-panel" className={"min-h-[18rem] "+(selected==="lineups"?"px-0 py-2 sm:p-4 lg:p-5":"p-3 sm:p-5 lg:p-6")} aria-busy={loading&&!info}>
+      {loading&&!info?<div role="status" className="space-y-4 motion-safe:animate-pulse"><span className="sr-only">{t("در حال بارگذاری","Loading match information")}</span><div className="h-9 w-40 rounded-xl bg-white/[.07]"/><div className="grid grid-cols-3 gap-2">{[0,1,2].map(i=><div key={i} className="h-20 rounded-xl bg-white/[.05]"/>)}</div><div className="h-36 rounded-2xl bg-white/[.04]"/></div>:!match?<Empty icon={Shield} title={t("مسابقه در دسترس نیست","Match unavailable")} description={t("اطلاعات مسابقه دریافت نشد.","This match could not be loaded.")}/>:<motion.div key={selected} initial={reduced?false:{opacity:0,y:5}} animate={{opacity:1,y:0}} transition={{duration:reduced?0:.2}}>{selected==="overview"?<Overview info={info} ctx={ctx} onSelect={onSelect}/>:selected==="timeline"?<Timeline events={live?.incidents??[]} ctx={ctx}/>:selected==="stats"?<Stats groups={live?.stats??[]} ctx={ctx}/>:selected==="lineups"?<PitchLineup lineups={live?.lineups} match={match} language={language} t={t} incidents={live?.incidents??[]} showSquad/>:selected==="form"?<Form provider={provider} ctx={ctx}/>:selected==="h2h"?<H2H provider={provider} meetings={meetings} ctx={ctx}/>:<Standings rows={standings} updatedAt={info?.historical?.standingsUpdatedAt} ctx={ctx}/>}</motion.div>}
     </div>
   </section>;
 }
