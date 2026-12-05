@@ -70,7 +70,7 @@ export async function GET(
       )
     : null;
   const kickoffAt = new Date(match.kickoffAt).getTime();
-  const lineupWindow = kickoffAt >= Date.now() - 3 * 60 * 60_000 && kickoffAt <= Date.now() + 6 * 60 * 60_000;
+  const lineupWindow = kickoffAt >= Date.now() - 3 * 60 * 60_000 && kickoffAt <= Date.now() + 90 * 60_000;
   if (match.provider === "sportsapi" && lineupWindow && !persistedDetails?.lineups?.home?.players?.length && !persistedDetails?.lineups?.away?.players?.length) {
     const lineups = await fetchLineupsSnapshot(matchId);
     if (lineups) {

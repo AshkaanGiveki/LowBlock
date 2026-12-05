@@ -9,11 +9,11 @@ let syncInFlight: Promise<void> | null = null;
 const managedChannels = new Set<string>();
 const finalReplayAt=new Map<string,number>();
 const MAX_TRACKED_MATCHES = 64;
-// Lineups are published before kickoff and are the most commonly requested
-// rich channel. Keep a wider pre-match lineup watchlist than the score/stats
-// watchlist so a busy fixture slate does not evict upcoming matches.
+// Lineups are usually published about an hour before kickoff. Keep a wider
+// lineup watchlist within that focused window without subscribing to the
+// entire day's fixture slate.
 const MAX_LINEUP_TRACKED_MATCHES = 160;
-const LIVE_WINDOW_BEFORE_MS = 6 * 60 * 60_000;
+const LIVE_WINDOW_BEFORE_MS = 90 * 60_000;
 const LIVE_WINDOW_AFTER_MS = 5 * 60 * 60_000;
 
 export function isSportsApiBackgroundServiceRunning(): boolean {
