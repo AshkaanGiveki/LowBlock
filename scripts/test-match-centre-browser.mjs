@@ -64,6 +64,7 @@ try {
           await portrait.waitFor({state:"visible"});
           await portrait.evaluate(img=>img.decode());
           if(!(await portrait.evaluate(img=>img.complete&&img.naturalWidth>0)))throw Error("Portrait failed to render");
+          await portrait.evaluate(img=>{if(getComputedStyle(img).opacity!=="1")throw Error("Decoded portrait remained hidden")});
           await panel.getByRole("button").nth(1).click();
           if(await panel.getByText("4-4-2",{exact:true}).count()===0) throw new Error("Away formation did not update");
         }
