@@ -3,6 +3,7 @@ import type { Db } from "mongodb";
 import { COMPETITION_MAPPINGS } from "@/lib/football/competitionMapping";
 import { getLeague } from "@/lib/football/leagues";
 import { fetchSportsApi } from "@/lib/football/sportsapi/rest";
+import { getSportsApiTournamentSeasons } from "@/lib/football/sportsapi/rest";
 
 export type VerifiedStandingRow = {
   rank: number;
@@ -95,7 +96,33 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
   for (const [leagueCode, seasonYear] of byLeague) {
     const mapping = COMPETITION_MAPPINGS.find((entry) => entry.code === leagueCode);
     if (!mapping) continue;
-    const season = await db.collection<any>("sportsApiSeasons").findOne({ tournamentId: mapping.sportsApiUniqueTournamentId });
+    let season = await db.collection<any>("sportsApiSeasons").findOne({ tournamentId: mapping.sportsApiUniqueTournamentId });
+    // A fresh deployment may not have the season cache yet. Resolve it once
+    // from the provider rather than silently skipping the competition.
+    if (!season?.id) {
+      const seasonsResponse = await getSportsApiTournamentSeasons(mapping.sportsApiUniqueTournamentId);
+      const seasons = seasonsResponse?.seasons ?? seasonsResponse?.data ?? [];
+      const matching = Array.isArray(seasons)
+        ? seasons.find((candidate: any) => {
+            const start = Number(String(candidate?.year ?? "").split("/")[0]);
+            return start === seasonYear || start === seasonYear % 100;
+          }) ?? seasons[0]
+        : null;
+      if (matching?.id) {
+        season = {
+          tournamentId: mapping.sportsApiUniqueTournamentId,
+          id: matching.id,
+          name: matching.name,
+          year: matching.year,
+          cachedAt: now.getTime(),
+        };
+        await db.collection("sportsApiSeasons").updateOne(
+          { tournamentId: mapping.sportsApiUniqueTournamentId },
+          { $set: season },
+          { upsert: true },
+        );
+      }
+    }
     const seasonStart = Number(String(season?.year ?? "").split("/")[0]);
     if (!season?.id || (seasonStart !== seasonYear && seasonStart !== seasonYear % 100)) continue;
     const dailyKey = today + ":" + leagueCode;
