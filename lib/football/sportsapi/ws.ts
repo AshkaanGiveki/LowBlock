@@ -117,7 +117,7 @@ export class SportsApiWebSocketManager {
           if(kind==="welcome"){this.natsConnected=typeof payload.natsConnected==="boolean"?payload.natsConnected:null;return}
           const h=this.health.get(channel)??(channel==="live-scores:football"?this.health.get("live-scores"):undefined);
           if(kind==="subscribed"){if(h){h.ackAt=Date.now();h.errors=0}return}
-          if(kind==="error"||payload.error){if(h)h.errors++;return}
+          if(kind==="error"||payload.error||payload.data?.error||payload.data?.data?.error){if(h)h.errors++;return}
           if(["pong","unsubscribed"].includes(kind))return;
           if(h)h.lastDataAt=Date.now();
           for (const listener of this.listeners) {

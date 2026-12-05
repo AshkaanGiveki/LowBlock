@@ -2,6 +2,7 @@ import { getSportsApiWsManager, isSportsApiRealtimeEnabled } from "./ws";
 import { getDb } from "@/lib/db/mongo";
 import { writeCachedLiveMatch } from "@/lib/football/intelligence/liveCache";
 import { expandLiveDelta, canonicalLiveStatus, scoreNumber, normalizeStats, normalizeLineups, preserveFinalScore } from "./normalizeLive";
+import { mergeArchivedLineups,mergeArchivedStats,mergeArchivedIncidents } from "./archiveMerge";
 
 export type LiveMatchScore = {
   home: number | null;
@@ -92,6 +93,8 @@ export type LiveMatchSnapshot = {
 };
 
 type StateListener = (snapshot: LiveMatchSnapshot) => void;
+type ArchiveChannel = "lineups"|"stats"|"incidents";
+type PendingArchive = {raw:unknown;receivedAt:Date;fullSnapshot:boolean;value:LiveLineups|LiveStatGroup[]|LiveIncident[]};
 
 /** SportsAPI live updates use flattened delta keys such as
  * `homeScore.current` and `status.code`. Rebuild the nested shape before
@@ -221,6 +224,13 @@ function reconcileScoreFromIncidents(snapshot: LiveMatchSnapshot, incidents: Liv
 
 class MatchMonitorService {
   private snapshots = new Map<string, LiveMatchSnapshot>();
+  private pendingArchive = new Map<string,Map<ArchiveChannel,PendingArchive>>();
+
+  private markArchive(id:string,kind:ArchiveChannel,raw:unknown,value:PendingArchive["value"],fullSnapshot=false){
+    let pending=this.pendingArchive.get(id);
+    if(!pending){pending=new Map();this.pendingArchive.set(id,pending)}
+    pending.set(kind,{raw,receivedAt:new Date(),fullSnapshot:fullSnapshot||pending.get(kind)?.fullSnapshot===true,value:structuredClone(value)});
+  }
   private confirmedStatus = new Set<string>();
   private listeners = new Map<string, Set<StateListener>>();
   private initialized = false;
@@ -280,7 +290,7 @@ class MatchMonitorService {
     for (const [id] of this.snapshots) {
       if (this.snapshots.size <= 192) break;
       if (active.has(`match:${id}`) || this.listeners.has(id) ||
-          this.persistInFlight.has(id) || this.persistTimers.has(id)) continue;
+          this.persistInFlight.has(id) || this.persistTimers.has(id) || this.pendingArchive.has(id)) continue;
       this.snapshots.delete(id);
       this.lastDbSync.delete(id);
       this.scoredFinishedMatches.delete(id);
@@ -424,7 +434,7 @@ class MatchMonitorService {
   public handleWsMessage(channel: string, payload: any) {
     if (!payload || !isSportsApiRealtimeEnabled() || payload.error || ["error","welcome","subscribed","unsubscribed","pong"].includes(payload.type)) return;
     const data = expandProviderDelta(payload?.data || payload);
-    if (!data) return;
+    if (!data || data.error || data.data?.error) return;
 
     // Handle global live-scores feed
     if (channel === "live-scores" || channel === "live-scores:football") {
@@ -439,13 +449,13 @@ class MatchMonitorService {
     const matchId = matchMatch[1];
     const declaredId = data.eventId ?? data.matchId ?? data.event?.id ?? data.match?.id;
     if (declaredId != null && String(declaredId) !== matchId) return;
-    if (process.env.NODE_ENV !== "test" && !getSportsApiWsManager().getStatus().activeSubscriptions.includes("match:" + matchId)) return;
+    if (process.env.NODE_ENV !== "test" && !getSportsApiWsManager().getStatus().activeSubscriptions.includes(channel)) return;
     const subType = matchMatch[2]; // undefined (score/match), incidents, stats, lineups, odds
 
     const snapshot = this.getSnapshot(matchId);
     snapshot.rawProviderPayload ||= {};
-    snapshot.rawProviderPayload[subType || "score"] = payload;
     snapshot.lastUpdateAt = Date.now();
+    if (!subType) snapshot.rawProviderPayload.score = payload;
 
     if (!subType) {
       // Main match update (score, status, time)
@@ -525,15 +535,18 @@ class MatchMonitorService {
         for (const incident of parsed) byId.set(incident.id, incident);
         snapshot.incidents = Array.from(byId.values()).sort((a, b) => a.time - b.time);
         reconcileScoreFromIncidents(snapshot, snapshot.incidents);
-      }
+        this.markArchive(matchId,"incidents",payload,snapshot.incidents,payload.type==="snapshot");
+      } else return;
     } else if (subType === "stats") {
       const groups=normalizeStats(data);
       if(!groups.length)return;
-      snapshot.stats=groups;
+      snapshot.stats=mergeArchivedStats(snapshot.stats,groups);
+      this.markArchive(matchId,"stats",payload,snapshot.stats,payload.type==="snapshot");
     } else if (subType === "lineups") {
-      const lineups=normalizeLineups(data,snapshot.lineups);
+      const lineups=normalizeLineups(data,null);
       if(!lineups)return;
-      snapshot.lineups=lineups;
+      snapshot.lineups=mergeArchivedLineups(snapshot.lineups,lineups);
+      if(snapshot.lineups)this.markArchive(matchId,"lineups",payload,snapshot.lineups,payload.type==="snapshot");
     } else if (subType === "odds") {
       const marketsRaw = data.markets || data.data?.markets || [];
       const parsedMarkets: LiveOddsMarket[] = [];
@@ -681,6 +694,7 @@ class MatchMonitorService {
 
   private async persistMatchStateInternal(matchId: string, snapshot: LiveMatchSnapshot) {
     if (!isSportsApiRealtimeEnabled()) return;
+    const pending=new Map(this.pendingArchive.get(matchId));
     try {
       const db = await getDb();
 
@@ -731,21 +745,16 @@ class MatchMonitorService {
         ...(this.confirmedStatus.has(matchId) || snapshot.score.status === "FINISHED" || snapshot.score.home != null || snapshot.score.away != null ? { score: snapshot.score } : {}),
         updatedAt: new Date(),
       };
-      for(const [key,value] of Object.entries(snapshot.rawProviderPayload??{}))if(["score","liveScores","incidents","stats","lineups"].includes(key))detailsUpdate["rawProviderPayload."+key]=value;
-      if (snapshot.incidents && snapshot.incidents.length > 0) {
-        detailsUpdate.incidents = snapshot.incidents;
-      }
-      if (snapshot.stats && snapshot.stats.length > 0) {
-        detailsUpdate.stats = snapshot.stats;
-      }
-      if (
-        snapshot.lineups &&
-        (snapshot.lineups.home.players.length > 0 || snapshot.lineups.away.players.length > 0)
-      ) {
-        const prior=await db.collection<any>("matchDetails").findOne({matchId,provider:"sportsapi"},{projection:{lineups:1}});
-        const incoming=snapshot.lineups;
-        const previous=prior?.lineups as LiveLineups|undefined;
-        detailsUpdate.lineups={confirmed:incoming.confirmed||previous?.confirmed===true,home:incoming.home.players.length?incoming.home:previous?.home??incoming.home,away:incoming.away.players.length?incoming.away:previous?.away??incoming.away};
+      for(const [key,value] of Object.entries(snapshot.rawProviderPayload??{}))if(["score","liveScores"].includes(key))detailsUpdate["rawProviderPayload."+key]=value;
+      // Save only channels with newly accepted data. In-memory values from
+      // before a restart or recovery cannot rewrite unrelated archived fields.
+      const prior=pending.size?await db.collection<any>("matchDetails").findOne({matchId,provider:"sportsapi"},{projection:{incidents:1,stats:1,lineups:1}}):null;
+      for(const [kind,entry] of pending){
+        if(kind==="lineups")detailsUpdate.lineups=mergeArchivedLineups(prior?.lineups,entry.value as LiveLineups);
+        if(kind==="stats")detailsUpdate.stats=mergeArchivedStats(prior?.stats??[],entry.value as LiveStatGroup[]);
+        if(kind==="incidents")detailsUpdate.incidents=mergeArchivedIncidents(prior?.incidents??[],entry.value as LiveIncident[],entry.fullSnapshot);
+        detailsUpdate["rawProviderPayload."+kind]=entry.raw;
+        detailsUpdate["channelArchive."+kind]={receivedAt:entry.receivedAt,source:"websocket",mode:entry.fullSnapshot?"snapshot":"update"};
       }
       if (snapshot.odds && snapshot.odds.length > 0) {
         detailsUpdate.odds = snapshot.odds;
@@ -760,6 +769,8 @@ class MatchMonitorService {
         { upsert: true },
       );
 
+      const remaining=this.pendingArchive.get(matchId);
+      if(remaining){for(const [kind,entry] of pending)if(remaining.get(kind)===entry)remaining.delete(kind);if(!remaining.size)this.pendingArchive.delete(matchId)}
       // Populate Redis from the durable merged record so a partial frame cannot hide previously stored data.
       const merged=await db.collection<any>("matchDetails").findOne({matchId,provider:"sportsapi"},{projection:{score:1,incidents:1,stats:1,lineups:1}});
       if(merged)await writeCachedLiveMatch(matchId,{score:merged.score??snapshot.score,incidents:merged.incidents??[],stats:merged.stats??[],lineups:merged.lineups??null});

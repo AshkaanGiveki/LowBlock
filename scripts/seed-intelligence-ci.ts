@@ -34,6 +34,10 @@ async function main() {
     ] as const){
       await db.collection("matches").updateOne({provider:"sportsapi",providerMatchId:id},{$set:{...match,providerMatchId:id,kickoffAt:kickoff,status,homeGoals:status==="FINISHED"?2:null,awayGoals:status==="FINISHED"?1:null}},{upsert:true});
     }
+    const archived=await db.collection("matchDetails").findOne({matchId:fixtureId,provider:"sportsapi"});
+    if(!archived)throw Error("Missing isolated detail seed");
+    const {_id,...archiveFields}=archived;
+    await db.collection("matchDetails").updateOne({matchId:"9876543211",provider:"sportsapi"},{$set:{...archiveFields,matchId:"9876543211",score:{home:2,away:1,status:"FINISHED",elapsed:90},updatedAt:new Date(now.getTime()-86400000)}},{upsert:true});
     // Actual decodable local raster used by browser QA; no remote fetch.
     const dir=process.env.LOWBLOCK_PLAYER_PORTRAIT_DIR||path.join(process.cwd(),"assets","team-logos","player-portraits");
     await mkdir(dir,{recursive:true});
