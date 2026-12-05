@@ -7,6 +7,7 @@ import { getDb } from "@/lib/db/mongo";
 import { isPredictionLocked } from "@/lib/domain/predictionLock";
 import { getDefendingChampionUserId } from "@/lib/awards/defendingChampion";
 import { hydrateMatchTeams } from "@/lib/football/intelligence/matchTeams";
+import { matchElapsed } from "@/lib/football/sportsapi/minute";
 
 export const dynamic = "force-dynamic";
 
@@ -67,13 +68,18 @@ export async function GET(
         { projection: { score: 1, incidents: 1, stats: 1, lineups: 1, updatedAt: 1 } },
       )
     : null;
+  const latestElapsed = matchElapsed(match, persistedDetails?.score);
   const liveDetails = persistedDetails ? {
     matchId,
-    score: persistedDetails.score ?? {
-      home: match.homeGoals ?? null,
-      away: match.awayGoals ?? null,
-      status: match.status,
-      elapsed: match.elapsed ?? null,
+    score: {
+      home: persistedDetails.score?.home ?? match.homeGoals ?? null,
+      away: persistedDetails.score?.away ?? match.awayGoals ?? null,
+      status: persistedDetails.score?.status ?? match.status,
+      penalties: persistedDetails.score?.penalties,
+      period1: persistedDetails.score?.period1,
+      period2: persistedDetails.score?.period2,
+      statusDescription: persistedDetails.score?.statusDescription,
+      elapsed: latestElapsed,
     },
     incidents: persistedDetails.incidents ?? [],
     stats: persistedDetails.stats ?? [],
@@ -182,7 +188,6 @@ export async function GET(
   const latestHomePenaltyGoals = liveDetails?.score?.penalties?.home ?? match.homePenaltyGoals ?? match.homeScore?.penalties ?? null;
   const latestAwayPenaltyGoals = liveDetails?.score?.penalties?.away ?? match.awayPenaltyGoals ?? match.awayScore?.penalties ?? null;
   const latestStatus = liveDetails?.score?.status ?? match.status;
-  const latestElapsed = liveDetails?.score?.elapsed ?? match.elapsed;
 
   const homeLogo = match.homeTeam?.logoUrl || match.homeTeam?.logo || null;
   const awayLogo = match.awayTeam?.logoUrl || match.awayTeam?.logo || null;

@@ -42,7 +42,10 @@ describe("sportsapi state reconciliation", () => {
     expect(updated.status).toBe("LIVE");
     expect(updated.homeGoals).toBe(1);
     expect(updated.awayGoals).toBe(0);
-    expect(updated.elapsed).toBe(20);
+    expect(updated.elapsed).toBeNull();
+    const withMinute = applyDeltaUpdate(updated, { "time.minute": "21" });
+    expect(withMinute.elapsed).toBe(21);
+    expect(withMinute.providerMinute).toBe(21);
     expect(updated.homeTeam.name).toBe("Arsenal");
     expect(updated.awayTeam.name).toBe("Tottenham");
     expect(updated.lastChangeTimestamp).toBe(1050);

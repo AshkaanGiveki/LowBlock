@@ -1,4 +1,5 @@
 import type { CanonicalMatch } from "../types";
+import { readSportsApiMinute } from "./minute";
 
 /**
  * State reconciler for merging SportsAPI partial websocket updates into the canonical match state.
@@ -45,9 +46,10 @@ export function applyDeltaUpdate(current: CanonicalMatch, delta: any): Canonical
     if (typeof bestGoal === "number") updated.awayGoals = bestGoal;
   }
 
-  // Elapsed time updates
-  if (delta.time?.currentPeriodStartTimestamp) {
-    updated.elapsed = Math.floor((Date.now() / 1000 - delta.time.currentPeriodStartTimestamp) / 60);
+  const minute = readSportsApiMinute(delta);
+  if (minute !== null) {
+    updated.elapsed = minute;
+    updated.providerMinute = minute;
   }
 
   return updated;

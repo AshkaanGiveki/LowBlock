@@ -19,6 +19,7 @@ const match = {
   awayTeam: { id: 2, name: "Away" },
   homeGoals: 1,
   awayGoals: 0,
+  elapsed: 24,
 };
 const durableDetails={
   provider:"sportsapi",
@@ -65,6 +66,8 @@ describe("quota-free Match Intelligence reader", () => {
     expect(response.status).toBe(200);
     const data = await response.json();
     expect(data.live.score.home).toBe(1);
+    expect(data.live.score.elapsed).toBeNull();
+    expect(data.match.elapsed).toBeNull();
     expect(data.availability.form).toBe(true);
     expect(data.availability.standings).toBe(false);
     expect(calls).toContain("matchDetails");
@@ -73,6 +76,24 @@ describe("quota-free Match Intelligence reader", () => {
     expect(data.availability.incidents).toBe(true);
     expect(mockReadCachedLive).not.toHaveBeenCalled();
     expect(response.headers.get("etag")).toMatch(/^"[a-f0-9]{64}"$/);
+  });
+
+  it("returns provider minutes and honors an explicit clear over legacy data", async () => {
+    const matches = vi.fn()
+      .mockResolvedValueOnce({ ...match, rawApiResponse: { time: { minute: 32 } } })
+      .mockResolvedValueOnce({ ...match, providerMinute: null, rawApiResponse: { time: { minute: 32 } } });
+    mockGetDb.mockResolvedValue({
+      collection: (name: string) => ({
+        find: () => ({ limit: () => ({ toArray: async () => [] }) }),
+        findOne: name === "matches" ? matches : async () => name === "matchDetails" ? durableDetails : null,
+      }),
+    });
+    for (const expected of [32, null]) {
+      const { match: publicMatch, live } = await (await GET(request(), params)).json();
+      expect(publicMatch.elapsed).toBe(expected);
+      expect(live.score.elapsed).toBe(expected);
+      expect(publicMatch).not.toHaveProperty("rawApiResponse");
+    }
   });
 
   it("returns 304 for an unchanged cached match", async () => {

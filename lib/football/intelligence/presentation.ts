@@ -1,3 +1,5 @@
+import { validMatchMinute } from "../sportsapi/minute";
+
 /** Pure presentation helpers. Missing values never become zero. */
 export function numericStat(value: unknown): number | null {
   if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value : null;
@@ -25,4 +27,9 @@ export function matchPhase(status: unknown): "live" | "finished" | "other" | "sc
   if (["FINISHED","FT","AET"].includes(s)) return "finished";
   if (["VOID","CANCELLED","POSTPONED","ABANDONED"].includes(s)) return "other";
   return "scheduled";
+}
+
+export function liveMatchMinute(status: unknown, elapsed: unknown): number | null {
+  const phase = String(status ?? "").toUpperCase();
+  return ["LIVE", "IN_PLAY", "1H", "2H", "ET"].includes(phase) ? validMatchMinute(elapsed) : null;
 }

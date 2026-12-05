@@ -282,12 +282,18 @@ describe("sportsapi match monitor and background handlers", () => {
     expect(monitor.getMetrics().trackedSnapshots).toBeLessThanOrEqual(256);
   });
 
-  it("uses a supplied second-half period anchor instead of resetting the match clock to zero", () => {
+  it("uses explicit provider minutes and clears them for a new period without a minute", () => {
     const monitor = getMatchMonitorService();
     const id = "99009";
     monitor.subscribeMatchChannels(id);
-    monitor.handleWsMessage("live-scores", { event: { id, status: { type: "inprogress", description: "2nd half" }, time: { currentPeriodStartTimestamp: Math.floor(Date.now()/1000)-600 }, homeScore: 0, awayScore: 0 } });
-    expect(monitor.getSnapshot(id).score.elapsed).toBe(55);
+    monitor.handleWsMessage("live-scores", { event: { id, status: { type: "inprogress", code: 6 }, "time.minute": 38 } });
+    expect(monitor.getSnapshot(id).score.elapsed).toBe(38);
+    monitor.handleWsMessage("live-scores", { event: { id, homeScore: 1 } });
+    expect(monitor.getSnapshot(id).score.elapsed).toBe(38);
+    monitor.handleWsMessage("live-scores", { event: { id, "status.code": 7, "time.currentPeriodStartTimestamp": 1792515784 } });
+    expect(monitor.getSnapshot(id).score.elapsed).toBeNull();
+    monitor.handleWsMessage("match:" + id, { event: { id, "time.elapsed": "57" } });
+    expect(monitor.getSnapshot(id).score.elapsed).toBe(57);
   });
 
 });

@@ -3,7 +3,7 @@ import { normalizeSportsApiMatch, normalizeSportsApiIncident } from "@/lib/footb
 import { getLeagueCodeFromSportsApi } from "@/lib/football/competitionMapping";
 
 describe("SportsAPIPro Tournament Ingestion & Normalizer", () => {
-  it("normalizes live matches with 2nd half +45 minute elapsed calculation", () => {
+  it("keeps the explicit second-half minute and leaves anchor-only clocks empty", () => {
     const rawSecondHalfEvent = {
       id: 123456,
       tournament: {
@@ -27,13 +27,15 @@ describe("SportsAPIPro Tournament Ingestion & Normalizer", () => {
     const match = normalizeSportsApiMatch(rawSecondHalfEvent);
     expect(match).not.toBeNull();
     expect(match?.status).toBe("LIVE");
-    expect(match?.elapsed).toBeGreaterThanOrEqual(54);
-    expect(match?.elapsed).toBeLessThanOrEqual(56);
+    expect(match?.elapsed).toBeNull();
+    const explicit = normalizeSportsApiMatch({ ...rawSecondHalfEvent, time: { ...rawSecondHalfEvent.time, minute: 54 } });
+    expect(explicit?.providerMinute).toBe(54);
+    expect(explicit?.elapsed).toBe(54);
     expect(match?.homeTeam.logoUrl).toBeDefined();
     expect(match?.awayTeam.logoUrl).toBeDefined();
   });
 
-  it("accurately parses Halftime status and fixes elapsed to 45", () => {
+  it("recognizes halftime without assigning a minute", () => {
     const rawHtEvent = {
       id: 123457,
       tournament: {
@@ -52,7 +54,7 @@ describe("SportsAPIPro Tournament Ingestion & Normalizer", () => {
 
     const match = normalizeSportsApiMatch(rawHtEvent);
     expect(match?.status).toBe("LIVE");
-    expect(match?.elapsed).toBe(45);
+    expect(match?.elapsed).toBeNull();
   });
 
   it("does not falsely map Ukraine or other countries to England (GB1)", () => {

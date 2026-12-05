@@ -60,7 +60,7 @@ export default async function MatchPage({ params }: Props) {
     url: `https://lowblock.ir/matches/${encodeURIComponent(match.providerMatchId)}`,
   };
 
-  const { _id, rawApiResponse, ...clientMatch } = match;
+  const { _id, rawApiResponse, providerMinute, ...clientMatch } = match;
   return <>
     <MatchPageExperience match={clientMatch} initial={pick && { homeGoals: pick.homeGoals, awayGoals: pick.awayGoals }}
       leagueName={league?.enName ?? "Football match"} leagueFaName={league?.faName ?? "مسابقه فوتبال"}

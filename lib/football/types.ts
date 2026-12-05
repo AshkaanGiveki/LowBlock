@@ -143,6 +143,7 @@ export type CanonicalMatch = {
   kickoffAt: Date;
   status: CanonicalStatus;
   elapsed: number | null;
+  providerMinute?: number | null;
   homeGoals: number | null;
   awayGoals: number | null;
   homeScore?: CanonicalScore;

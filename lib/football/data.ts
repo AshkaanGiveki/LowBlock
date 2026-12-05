@@ -15,6 +15,7 @@ import {
   isFeaturedFixture,
 } from "@/lib/football/leagues";
 import { appMatchesPageBounds } from "./scheduleWindow";
+import { matchElapsed } from "./sportsapi/minute";
 
 export type MatchRecord = {
   _id?: unknown;
@@ -27,6 +28,7 @@ export type MatchRecord = {
   kickoffAt: Date | string;
   status: string;
   elapsed?: number | null;
+  providerMinute?: number | null;
   homeGoals: number | null;
   awayGoals: number | null;
   homeTeam: { id: number; name: string; faName?: string; centralTeamId?: string; logoUrl: string | null };
@@ -290,7 +292,7 @@ async function getMatchesPageUncached(
       matchday: match.matchday,
       kickoffAt: new Date(match.kickoffAt).toISOString(),
       status: match.status,
-      elapsed: match.elapsed ?? null,
+      elapsed: matchElapsed(match),
       homeGoals: match.homeGoals,
       awayGoals: match.awayGoals,
       homeTeam: {
@@ -373,6 +375,7 @@ export async function getMatch(providerMatchId: string) {
   const awayLogo = international ? nationalTeamCrestUrl(match.awayTeam.name) : (logos.get(match.awayTeam.centralTeamId) || null);
   return {
     ...match,
+    elapsed: matchElapsed(match),
     homeTeam: { ...match.homeTeam, faName: fa.get(match.homeTeam.centralTeamId) || match.homeTeam.faName, logo: homeLogo, logoUrl: homeLogo },
     awayTeam: { ...match.awayTeam, faName: fa.get(match.awayTeam.centralTeamId) || match.awayTeam.faName, logo: awayLogo, logoUrl: awayLogo },
   };

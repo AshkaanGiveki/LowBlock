@@ -35,6 +35,7 @@ import { getLeague } from "@/lib/football/leagues";
 import { BadgeMinus } from "lucide-react";
 import { DrawerCompetitionMeta } from "./DrawerCompetitionMeta";
 import { LIVE_SCORE_UI_ENABLED } from "@/lib/football/liveScore";
+import { liveMatchMinute } from "@/lib/football/intelligence/presentation";
 import { PredictionToastCard } from "@/components/PredictionToastCard";
 
 type Team = { id: number; name: string; faName?: string; logoUrl: string | null };
@@ -141,7 +142,7 @@ export function PredictionCard({
             homePenaltyGoals: data.score?.penalties?.home ?? prev.homePenaltyGoals,
             awayPenaltyGoals: data.score?.penalties?.away ?? prev.awayPenaltyGoals,
             status: data.score?.status ?? prev.status,
-            elapsed: data.score?.elapsed ?? prev.elapsed,
+            elapsed: data.score ? data.score.elapsed : prev.elapsed,
           }));
         }
       } catch { /* Keep the last verified snapshot. */ }
@@ -311,7 +312,7 @@ export function PredictionCard({
       awayGoals={liveMatch.awayGoals}
       homePenaltyGoals={liveMatch.homePenaltyGoals}
       awayPenaltyGoals={liveMatch.awayPenaltyGoals}
-      elapsed={liveMatch.elapsed}
+      elapsed={liveMatchMinute(liveMatch.status, liveMatch.elapsed)}
       kickoff={kickoff}
       now={clock}
       language={language}
@@ -588,7 +589,6 @@ function MatchStatusBadge({
         : `${formatNumber(homeGoals, language)} - ${formatNumber(awayGoals, language)}`
       : "—";
   if (live) {
-    const isRealisticElapsed = elapsed != null && elapsed > 0 && elapsed <= 130;
     return (
       <span className="inline-flex items-center gap-2 rounded-full border border-red-400/45 bg-red-500/12 px-3 py-1.5 text-red-100 shadow-[0_0_22px_rgba(248,113,113,.12)]">
         <span className="relative flex h-2.5 w-2.5">
@@ -597,8 +597,8 @@ function MatchStatusBadge({
         </span>
         <b className="tracking-[.12em]">LIVE</b>
         <strong className="text-sm text-white">{result}</strong>
-        {isRealisticElapsed && (
-          <small className="rounded-md bg-white/10 px-1.5 py-0.5 font-black">
+        {elapsed != null && (
+          <small data-testid="match-live-minute" dir="ltr" className="rounded-md bg-white/10 px-1.5 py-0.5 font-black">
             {formatNumber(elapsed, language)}′
           </small>
         )}

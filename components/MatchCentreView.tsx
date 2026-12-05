@@ -2,14 +2,14 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useId, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Bell, ChevronLeft, Play, Radio, Shield } from "lucide-react";
 import { TeamCrest } from "./TeamCrest";
 import { PitchLineup } from "./PitchLineup";
 import { MatchReplay } from "./MatchReplay";
 import { date, Empty, FixturesForm, HeadToHead, Incidents, MatchStats, name, num, Standings, type Context } from "./MatchDetailPanels";
 import { getLeague } from "@/lib/football/leagues";
-import { matchPhase } from "@/lib/football/intelligence/presentation";
+import { liveMatchMinute, matchPhase } from "@/lib/football/intelligence/presentation";
 import type { MatchIntel, Section } from "./MatchIntelligence";
 
 const tabs = [
@@ -40,6 +40,11 @@ type Props = {
 
 export function MatchCentreView({ match, info, selected, onSelect, loading, error, lastChecked, language, t, onClose, editor, predictions }: Props) {
   const id = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  const inModal = Boolean(onClose);
+  useLayoutEffect(() => {
+    if (inModal && panel.current) panel.current.scrollTop = 0;
+  }, [inModal, selected]);
   const ctx: Context = { language, t, home: match?.homeTeam ?? {}, away: match?.awayTeam ?? {} };
   const live = info?.live;
   const provider = info?.historical?.providerHistory;
@@ -51,14 +56,13 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
   const scoreAway = match?.awayGoals;
   const penHome = match?.homePenaltyGoals;
   const penAway = match?.awayPenaltyGoals;
-  const elapsed = match?.elapsed;
+  const elapsed = liveMatchMinute(status, match?.elapsed);
   const statusLabel = phase === "finished" ? t("پایان مسابقه", "Full time")
     : phase === "other" ? status === "POSTPONED" ? t("به تعویق افتاده", "Postponed") : t("مسابقه متوقف شده", "Match unavailable")
-    : phase === "live" ? ["PAUSED", "HT", "BREAK"].includes(status) ? t("وقفه", "Break") : status === "SUSPENDED" ? t("متوقف", "Suspended") : t("در جریان", "In play")
+    : phase === "live" ? ["PAUSED", "HT", "BREAK"].includes(status) ? t("وقفه", "Break") : status === "SUSPENDED" ? t("متوقف", "Suspended") : t("زنده", "Live")
     : t("پیش از بازی", "Pre-match");
   const competition = getLeague(match?.leagueCode);
   const competitionName = language === "fa" ? competition?.faName : competition?.enName;
-  const liveClock = phase === "live" && elapsed != null && !["PAUSED", "HT", "SUSPENDED", "BREAK", "PEN"].includes(status);
   const sourceNotice = error ? t("ارتباط موقتاً قطع است؛ آخرین اطلاعات نمایش داده می‌شود.", "Connection interrupted. Showing last known information.")
     : loading && !live ? t("در حال دریافت اطلاعات مسابقه", "Loading match information")
     : stale ? t("داده زنده موجود نیست یا قدیمی است.", "Live snapshot is missing or stale.")
@@ -68,6 +72,7 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
   const standings = info?.historical?.standingsVerified ? info.historical.standings ?? [] : [];
   const events = live?.incidents ?? [];
   const panelLoading = loading && (!live || ["h2h", "form", "standings"].includes(selected));
+  const activeTab = tabs.find(tab => tab.id === selected);
 
   let content: ReactNode;
   switch (selected) {
@@ -98,8 +103,8 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
   }
 
   return <section dir={language === "fa" ? "rtl" : "ltr"} lang={language} aria-label="Match Intelligence" data-testid="match-centre"
-    className={"min-w-0 overflow-hidden bg-[#0b1115] text-white " + (onClose ? "" : "rounded-[1.4rem] border border-white/[.12] shadow-[0_20px_70px_rgba(0,0,0,.28)]")}>
-    <header data-testid="match-score-header" className="bg-[radial-gradient(ellipse_at_50%_0%,#19252c_0%,#0d1419_62%)] px-3 pt-3 sm:px-5 sm:pt-4">
+    className={"min-w-0 overflow-hidden bg-[#0b1115] text-white " + (inModal ? "flex h-full flex-col" : "rounded-[1.4rem] border border-white/[.12] shadow-[0_20px_70px_rgba(0,0,0,.28)]")}>
+    <header data-testid="match-score-header" className="shrink-0 bg-[radial-gradient(ellipse_at_50%_0%,#19252c_0%,#0d1419_62%)] px-3 pt-3 sm:px-5 sm:pt-4">
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1">
         {onClose ? <button type="button" onClick={onClose} data-match-close aria-label={t("بستن", "Close")} className={control}>
           <ChevronLeft size={21} className="rtl:rotate-180" />
@@ -128,8 +133,8 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
             <bdi className={"mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold leading-tight sm:gap-1.5 sm:px-2 sm:text-xs " +
               (phase === "live" && !stale && !error ? "border-[#52ef84]/35 bg-[#176138]/35 text-[#74f29a]" : "border-white/10 bg-white/5 text-white/70")}>
               {phase === "live" && <span aria-hidden="true" className={"size-1.5 shrink-0 rounded-full " + (!stale && !error ? "bg-[#65f498] motion-safe:animate-pulse" : "bg-white/35")} />}
-              <span>{liveClock ? t("زنده","Live") : phase === "scheduled" ? date(match.kickoffAt,language,true) || statusLabel : statusLabel}</span>
-              {liveClock && <span dir="ltr">{num(elapsed,language)}′</span>}
+              <span>{phase === "scheduled" ? date(match.kickoffAt,language,true) || statusLabel : statusLabel}</span>
+              {elapsed !== null && <span data-testid="match-live-minute" dir="ltr">{num(elapsed,language)}′</span>}
             </bdi>
             {penHome != null && penAway != null && <p className="mt-1 text-[10px] text-white/70">{t("پنالتی","Pens")} <bdi dir="ltr">{num(penHome,language)} – {num(penAway,language)}</bdi></p>}
           </div>
@@ -147,7 +152,7 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
         {sourceNotice ?? (lastChecked ? t("داده ذخیره‌شده LowBlock","LowBlock cached match data") : t("اطلاعات مسابقه","Match information"))}
       </div>
     </header>
-    <nav aria-label={t("بخش‌های مسابقه","Match sections")} className="min-w-0 overflow-x-auto border-b border-white/[.16] bg-[#0d1419] px-1 pt-2 [scrollbar-color:#41534c_transparent] [scrollbar-width:thin] sm:px-4">
+    <nav aria-label={t("بخش‌های مسابقه","Match sections")} className="min-w-0 shrink-0 overflow-x-auto border-b border-white/[.16] bg-[#0d1419] px-1 pt-2 [scrollbar-color:#41534c_transparent] [scrollbar-width:thin] sm:px-4">
       <div className="mx-auto flex w-max min-w-full justify-between sm:min-w-[min(100%,42rem)]">
         {tabs.map(({id: tab, fa, en}) => (
           <button key={tab} type="button" data-section={tab} aria-pressed={selected === tab} aria-controls={id+"-panel"}
@@ -163,7 +168,12 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
         ))}
       </div>
     </nav>
-    <div id={id+"-panel"} data-testid="match-centre-panel" className={"min-h-[18rem] " + (selected === "lineups" ? "px-0 py-2 sm:p-4" : "p-3 sm:p-5")}
+    <div ref={panel} id={id+"-panel"} data-testid="match-centre-panel"
+      tabIndex={inModal ? 0 : undefined}
+      role={inModal ? "region" : undefined}
+      aria-label={inModal && activeTab ? t(activeTab.fa, activeTab.en) : undefined}
+      className={(inModal ? "min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-emerald-300 " : "min-h-[18rem] ") +
+        (selected === "lineups" ? "px-0 py-2 sm:p-4" : "p-3 sm:p-5")}
       aria-busy={selected !== "predictions" && panelLoading}>
       {editor && <div hidden={selected !== "predictions"} className="mb-3">{editor}</div>}
       {selected === "predictions" ? predictions : panelLoading ? (

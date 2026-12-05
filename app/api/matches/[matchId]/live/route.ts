@@ -23,7 +23,7 @@ export async function GET(
       home: data.match.homeGoals ?? null,
       away: data.match.awayGoals ?? null,
       status: data.match.status || "SCHEDULED",
-      elapsed: null,
+      elapsed: data.match.elapsed ?? null,
     },
     incidents: live?.incidents ?? [],
     stats: live?.stats ?? [],

@@ -85,7 +85,7 @@
   position: relative;
   isolation: isolate;
   container-type: inline-size;
-  aspect-ratio: 100 / 128;
+  aspect-ratio: 100 / 135;
   margin-top: -5px;
   background: #194412 url("/images/lineup-stadium.webp") center / 100% 100% no-repeat;
 }
@@ -125,9 +125,8 @@
 .field[data-rows="4"] .row:first-child[data-count="3"] .player:nth-child(2) { transform: translateY(-2.6cqi); }
 .field[data-rows="4"] .row:nth-child(2)[data-count="3"] { width: 70%; }
 .field[data-rows="4"] .goalkeeper { width: 17cqi; }
-.field[data-rows="5"] { aspect-ratio: 100 / 137; }
-.field[data-rows="6"] { aspect-ratio: 100 / 151; }
-.field:is([data-rows="5"], [data-rows="6"]) .row:first-child { margin-top: -2cqi; }
+.field[data-rows="5"] .rows { inset-block: 10% 5%; }
+.field[data-rows="6"] .rows { inset-block: 9% 5%; }
 
 .player {
   position: relative;
@@ -137,7 +136,7 @@
 }
 
 .field[data-rows="5"] .player { width: 15.2cqi; }
-.field[data-rows="6"] .player { width: 14.4cqi; }
+.field[data-rows="6"] .player { width: 13.6cqi; }
 
 .goalkeeper {
   --kit-color: #129c48;
@@ -163,7 +162,8 @@
   aspect-ratio: 1.08;
 }
 
-.field:is([data-rows="5"], [data-rows="6"]) .picture { aspect-ratio: 1.24; }
+.field[data-rows="5"] .picture { aspect-ratio: 1.24; }
+.field[data-rows="6"] .picture { aspect-ratio: 1.35; }
 
 .picture > .portrait {
   position: absolute;

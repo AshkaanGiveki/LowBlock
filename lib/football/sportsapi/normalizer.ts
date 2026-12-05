@@ -1,3 +1,4 @@
+import { readSportsApiMinute } from "./minute";
 import { isSeniorFriendlyAllowedForMatch } from "@/lib/football/internationalWindows";
 import { isWomensFootballFixture } from "@/lib/football/fixtureEligibility";
 import { getLeagueCodeFromSportsApi } from "../competitionMapping";
@@ -173,31 +174,7 @@ export function normalizeSportsApiMatch(rawInput: any): CanonicalMatch | null {
   });
 
   const canonicalStatus = normalizeStatus(rawEvent.status);
-  let canonicalElapsed: number | null = null;
-  if (canonicalStatus === "FINISHED") {
-    canonicalElapsed = 90;
-  } else if (canonicalStatus === "LIVE") {
-    const desc = String(rawEvent.status?.description || "").toLowerCase();
-    const isHalftime = (desc.includes("half") && !desc.includes("1st") && !desc.includes("2nd")) || rawEvent.status?.code === 31;
-    if (isHalftime) {
-      canonicalElapsed = 45;
-    } else {
-      const isSecondHalf = desc.includes("2nd") || rawEvent.lastPeriod === "period2" || rawEvent.status?.code === 7;
-      const baseMinutes = isSecondHalf ? 45 : 0;
-      const timestamp = rawEvent.time?.currentPeriodStartTimestamp || rawEvent.statusTime?.timestamp;
-      if (timestamp) {
-        const timestampSeconds = Number(timestamp) > 1e11 ? Number(timestamp) / 1000 : Number(timestamp);
-        const calc = baseMinutes + Math.floor((Date.now() / 1000 - timestampSeconds) / 60);
-        canonicalElapsed = Math.min(130, Math.max(1, calc));
-      } else if (isSecondHalf) {
-        canonicalElapsed = 46;
-      } else {
-        // Do not manufacture minute 1 when the provider omits its clock
-        // anchor. The live monitor fills it from a later update.
-        canonicalElapsed = null;
-      }
-    }
-  }
+  const providerMinute = canonicalStatus === "LIVE" ? readSportsApiMinute(rawEvent) : null;
 
   const homeLogo = homeCanonical.logoUrl || resolveTeamLogo(rawEvent.homeTeam);
   const awayLogo = awayCanonical.logoUrl || resolveTeamLogo(rawEvent.awayTeam);
@@ -233,7 +210,8 @@ export function normalizeSportsApiMatch(rawInput: any): CanonicalMatch | null {
     },
     kickoffAt: kickoff,
     status: canonicalStatus,
-    elapsed: canonicalElapsed,
+    elapsed: canonicalStatus === "FINISHED" ? 90 : providerMinute,
+    ...(providerMinute !== null ? { providerMinute } : {}),
     homeGoals: extractGoals(rawEvent.homeScore),
     awayGoals: extractGoals(rawEvent.awayScore),
     homeScore,

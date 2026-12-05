@@ -12,6 +12,9 @@ const populated = {...payload, live:{...payload.live, updatedAt:now,lineups:{con
 const empty={...payload,live:null,historical:null,availability:{}};
 const tabs=["predictions","stats","timeline","lineups","replay","h2h","form","standings"];
 const listing=await fetch(origin+"/api/matches?limit=50").then(r=>r.json());
+const liveFixture=await fetch(origin+"/api/matches/9876543210/live").then(r=>r.json());
+if(payload.match.elapsed!==32 || payload.live?.score?.elapsed!==32 || liveFixture.score?.elapsed!==32 ||
+  listing.matches.find(m=>m.providerMatchId==="9876543210")?.elapsed!==32)throw Error("Verified minute missing from a match API");
 const matchIds=new Set(listing.matches.map(m=>m.providerMatchId));
 for(const id of ["9876543211","9876543213","9876543215"])if(!matchIds.has(id))throw Error("Missing date-window fixture: "+id);
 for(const id of ["9876543212","9876543214"])if(matchIds.has(id))throw Error("Out-of-window fixture: "+id);
@@ -38,6 +41,8 @@ async function checkPitch(panel, language, formation, manager) {
     const rows = [...field.querySelectorAll("ul")];
     const cards = rows.flatMap(row => [...row.children].map(card => card.getBoundingClientRect()));
     return {
+      width:box.width,
+      height:box.height,
       sizes:rows.map(row => row.children.length),
       inBounds:cards.every(card => card.left>=box.left-1 && card.right<=box.right+1 && card.top>=box.top-1 && card.bottom<=box.bottom+1),
       overlaps:cards.some((a,i) => cards.slice(i+1).some(b =>
@@ -50,6 +55,7 @@ async function checkPitch(panel, language, formation, manager) {
   const expected = [...formation.split("-").map(Number).reverse(),1];
   if(String(layout.sizes)!==String(expected) || !layout.inBounds || layout.overlaps || !layout.keeperCentered ||
       !layout.background.includes("lineup-stadium.webp")) throw Error("Invalid pitch geometry for "+formation+" "+JSON.stringify(layout));
+  if(Math.abs(layout.height-layout.width*1.35)>1)throw Error("Formation changed the pitch aspect ratio");
   if(!await panel.getByText(formation,{exact:true}).isVisible() || !await panel.getByText(manager,{exact:true}).isVisible()){
     throw Error("Missing formation or manager for "+formation);
   }
@@ -156,12 +162,15 @@ async function checkHomeAndAway(panel, language, home, away) {
     return ribbon.getBoundingClientRect().top >= img.getBoundingClientRect().top + img.getBoundingClientRect().height * .78;
   });
   if(!faceClear)throw Error("Jersey pattern overlays the portrait");
+  const homeDimensions=await pitch.boundingBox();
   await panel.getByRole("button").nth(1).click();
-  await checkPitch(panel,language,away,"A. Hughes");
+  const awayPitch=await checkPitch(panel,language,away,"A. Hughes");
+  const awayDimensions=await awayPitch.boundingBox();
+  if(Math.abs(homeDimensions.width-awayDimensions.width)>1 || Math.abs(homeDimensions.height-awayDimensions.height)>1)throw Error("Team selection resized the pitch");
 }
 
 try {
-  for(const width of widths) for(const language of ["en","fa"]) {
+  for(const width of process.env.LOWBLOCK_TEST_MODAL_ONLY ? [] : widths) for(const language of ["en","fa"]) {
     const page=await browser.newPage({viewport:{width,height:900},reducedMotion:"reduce"});
     let state=fixtureWithContent("4-3-3","4-4-2",language);
     const errors=await setup(page,language,()=>state);
@@ -203,7 +212,7 @@ try {
     console.log("Verified one match centre and eight tabs at "+width+"px "+language);
   }
 
-  if(widths.includes(390)) {
+  if(widths.includes(390) && !process.env.LOWBLOCK_TEST_MODAL_ONLY) {
     const page=await browser.newPage({viewport:{width:390,height:900},reducedMotion:"reduce"});
     let state=fixtureWithContent("4-3-3","4-4-2","en");
     const errors=await setup(page,"en",()=>state);
@@ -230,22 +239,46 @@ try {
     await page.close();
   }
 
-  if(widths.includes(1024)) {
-    const page=await browser.newPage({viewport:{width:1024,height:900},reducedMotion:"reduce"});
-    const state=fixtureWithContent("4-3-3","4-4-2","en");
-    const errors=await setup(page,"en",()=>state);
+  for(const [width,language] of [[320,"fa"],[1024,"en"]]) if(widths.includes(width)) {
+    const page=await browser.newPage({viewport:{width,height:640},reducedMotion:"reduce"});
+    let score={...payload.live.score,status:"LIVE",elapsed:32};
+    const populatedState=withFormations("4-3-3","4-1-2-2-1",language);
+    const errors=await setup(page,language,()=>({...populatedState,live:{...populatedState.live,score}}));
+    await page.route("**/api/matches/9876543210/live*",route=>route.fulfill({json:{score}}));
+    const firstPoll=page.waitForResponse(response=>response.url().includes("/api/matches/9876543210/live"));
     await page.goto(origin+"/matches?tab=live",{waitUntil:"domcontentloaded"});
-    await page.locator('[data-match-id="9876543210"] article').first().click();
-    const dialog=page.getByRole("dialog",{name:"Match details",exact:true});
+    await firstPoll;
+    const article=page.locator('[data-match-id="9876543210"] article').first();
+    const minute=language==="fa"?"۳۲′":"32′";
+    await article.getByTestId("match-live-minute").filter({hasText:minute}).click();
+    const dialog=page.getByRole("dialog",{name:language==="fa"?"جزئیات مسابقه":"Match details",exact:true});
     const centre=dialog.getByRole("region",{name:"Match Intelligence",exact:true});
     await centre.waitFor();
-    await checkChrome(centre,"en");
+    await checkChrome(centre,language);
     await centre.getByText("Fixture Predictor",{exact:true}).waitFor();
-    await selectTab(centre,"stats");
-    await dialog.getByRole("button",{name:"Close",exact:true}).click();
+    await centre.getByTestId("match-live-minute").filter({hasText:minute}).waitFor();
+    const original=await dialog.boundingBox();
+    for (const tab of tabs) {
+      const panel=await selectTab(centre,tab);
+      const box=await dialog.boundingBox();
+      if(Math.abs(original.height-box.height)>1 || Math.abs(original.y-box.y)>1)throw Error("Modal moved or resized for "+tab);
+      if(tab==="lineups") {
+        await checkHomeAndAway(panel,language,"4-3-3","4-1-2-2-1");
+        const header=centre.getByTestId("match-score-header");
+        const before=await header.boundingBox();
+        const scrolled=await panel.evaluate(el=>{el.scrollTop=el.scrollHeight;return el.scrollTop;});
+        const after=await header.boundingBox();
+        if(scrolled<=0 || Math.abs(before.y-after.y)>1)throw Error("Lineup should scroll inside the modal");
+      } else if(await panel.evaluate(el=>el.scrollTop)!==0) throw Error("Tab inherited the previous scroll position");
+    }
+    score={...score,elapsed:null};
+    await page.evaluate(()=>document.dispatchEvent(new Event("visibilitychange")));
+    await centre.getByTestId("match-live-minute").waitFor({state:"detached"});
+    await article.getByTestId("match-live-minute").waitFor({state:"detached"});
+    await dialog.locator("[data-match-close]").click();
     await dialog.waitFor({state:"detached"});
     if(errors.length) throw Error(errors.join("\n"));
     await page.close();
-    console.log("Verified the matches-list modal entry point");
+    console.log("Verified fixed modal height, internal scrolling, and optional live minute at "+width+"px "+language);
   }
 } finally {await browser.close();}

@@ -84,7 +84,7 @@ export function MatchAnalytics(props: ContentProps & { onClose: () => void }) {
             }}
             initial={reduceMotion ? false : { y: "100%" }} animate={{ y: 0 }} exit={{ y: reduceMotion ? 0 : "100%" }}
             transition={{ duration: reduceMotion ? 0 : .23 }}
-            className="relative max-h-[94dvh] min-h-[65dvh] w-full max-w-[46rem] overflow-y-auto overscroll-contain rounded-t-[1.4rem] border border-white/10 bg-[#0b1115] text-white shadow-2xl">
+            className="relative h-[94dvh] w-full max-w-[46rem] overflow-hidden rounded-t-[1.4rem] border border-white/10 bg-[#0b1115] text-white shadow-2xl">
             <MatchAnalysisContent {...props} onClose={close} />
           </motion.section>
         </div>
@@ -154,7 +154,7 @@ function MatchAnalysisSession({ matchId, clubId, initialMatch, showIntelligence,
     homePenaltyGoals: live?.score?.penalties?.home ?? info?.match?.homePenaltyGoals ?? baseMatch.homePenaltyGoals,
     awayPenaltyGoals: live?.score?.penalties?.away ?? info?.match?.awayPenaltyGoals ?? baseMatch.awayPenaltyGoals,
     status: live?.score?.status ?? info?.match?.status ?? baseMatch.status,
-    elapsed: live?.score?.elapsed ?? info?.match?.elapsed ?? baseMatch.elapsed,
+    elapsed: live?.score ? live.score.elapsed : info?.match ? info.match.elapsed : baseMatch.elapsed,
   };
   const displayInfo: MatchIntel | null = info || live ? { ...info, match, live, availability: info?.availability ?? {} } : null;
   const kickoffAt = match?.kickoffAt;
