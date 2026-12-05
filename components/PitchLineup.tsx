@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import clsx from "clsx";
 import { TeamCrest } from "./TeamCrest";
 import { PlayerPortrait } from "./PlayerPortrait";
@@ -58,6 +58,7 @@ function teamColors(team: TeamIdentity | undefined, side: Side): CSSProperties {
   return {
     "--kit-color": valid(colors?.primary) ? colors?.primary : side === "home" ? "#1465e5" : "#b72e55",
     "--kit-secondary": valid(colors?.secondary) ? colors?.secondary : side === "home" ? "#1b9cf8" : "#ea577f",
+    "--player-card-accent": valid(colors?.primary) ? colors?.primary : side === "home" ? "#1465e5" : "#b72e55",
   } as CSSProperties;
 }
 
@@ -252,6 +253,35 @@ function incidentMatchesPlayer(incident: any, player: Player) {
     .some(name => matchesName(name, player));
 }
 
+function AdaptivePlayerName({ name }: { name: string }) {
+  const ref = useRef<HTMLElement>(null);
+  const [fontSize, setFontSize] = useState<number | null>(null);
+  const [displayName, setDisplayName] = useState(name);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const fit = () => {
+      const available = element.clientWidth;
+      if (!available) return;
+      const natural = element.scrollWidth;
+      const currentSize = fontSize ?? 10.5;
+      if (natural > available + 1 && currentSize > 7) {
+        setFontSize(value => Math.max(7, (value ?? 10.5) - .5));
+      } else if (natural > available + 1 && currentSize <= 7 && displayName === name) {
+        const words = name.trim().split(/\s+/);
+        setDisplayName(words.length > 1 ? `${words[0]} ${words.at(-1)}` : name.slice(0, 10));
+      }
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [displayName, fontSize, name]);
+
+  return <bdi ref={ref} className={styles.playerName} style={fontSize === null ? undefined : { "--player-name-size": `${fontSize}px` } as CSSProperties} title={name} aria-label={name}>{displayName}</bdi>;
+}
+
 function PitchPlayer({ player, incidents, goalkeeper, language }: { player: Player; incidents: any[]; goalkeeper: boolean; language: Language }) {
   const relevant = incidents.filter(incident => incidentMatchesPlayer(incident, player));
   const cards = relevant.filter(incident => incident.type === "card");
@@ -269,14 +299,14 @@ function PitchPlayer({ player, incidents, goalkeeper, language }: { player: Play
 
   return (
     <li className={clsx(styles.player, goalkeeper && styles.goalkeeper)} title={player.name}>
-      <div className={styles.card}>
+      <div className={styles.card} data-testid="lineup-player-card">
         <div className={styles.frame}>
           <div className={styles.picture}>
             <PlayerPortrait id={player.id} name={player.shortName || player.name} variant="pitch" />
-            <span className={styles.ribbon} aria-hidden="true" />
-            {number != null && number !== "" && <bdi className={styles.number}>{number}</bdi>}
+            <span className={styles.accentGlow} aria-hidden="true" />
+            {number != null && number !== "" && <bdi className={styles.number} aria-label={`${player.name} ${number}`}>{number}</bdi>}
           </div>
-          <bdi className={styles.playerName}>{player.shortName || player.name}</bdi>
+          <AdaptivePlayerName name={player.shortName || player.name} />
         </div>
       </div>
       {badges.length > 0 && <span className={styles.badges}>{badges.map(kind => (

@@ -1,0 +1,31 @@
+# Premium lineup player cards
+
+- [x] Inspect existing lineup components.
+- [x] Inspect the approved reference image.
+- [x] Identify previous portrait-overlap fixes.
+- [x] Identify previous name-wrapping and truncation fixes.
+- [x] Preserve the current portrait cache.
+- [x] Establish responsive card dimensions.
+- [x] Implement the shared card silhouette.
+- [x] Implement independent portrait and name regions.
+- [x] Implement adaptive single-line name fitting.
+- [x] Implement dynamic club-color lighting.
+- [x] Implement jersey-number badges.
+- [x] Preserve match-event indicators.
+- [x] Integrate with pre-match lineups.
+- [x] Integrate with the prediction drawer.
+- [x] Integrate with Match Intelligence.
+- [x] Verify dense formations.
+- [x] Verify Persian and English.
+- [x] Verify cached and missing portraits.
+- [x] Verify zero metered portrait requests.
+- [x] Run TypeScript checks.
+- [x] Run unit and regression tests.
+- [x] Run the production build.
+- [x] Run browser automation tests.
+- [x] Capture actual screenshots.
+- [x] Compare screenshots with the reference.
+- [x] Revise remaining visual discrepancies.
+- [x] Repeat failed verification steps.
+- [ ] Commit and push the verified implementation.
+- [ ] Create a pull request.

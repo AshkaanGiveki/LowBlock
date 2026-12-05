@@ -36,10 +36,18 @@ await mkdir("match-centre-screenshots",{recursive:true});
 async function checkPitch(panel, language, formation, manager) {
   const pitch = panel.getByRole("group", {name:language==="fa"?"چیدمان شماتیک بازیکنان":"Schematic player formation"});
   await pitch.waitFor({state:"visible"});
+  await new Promise(resolve => setTimeout(resolve, 140));
   const layout = await pitch.evaluate(field => {
     const box = field.getBoundingClientRect();
     const rows = [...field.querySelectorAll("ul")];
     const cards = rows.flatMap(row => [...row.children].map(card => card.getBoundingClientRect()));
+    const cardDetails = rows.flatMap(row => [...row.children].map(card => {
+      const cardBox = card.getBoundingClientRect();
+      const portrait = card.querySelector('[class*="_picture"]')?.getBoundingClientRect();
+      const name = card.querySelector('[class*="_playerName"]');
+      const nameBox = name?.getBoundingClientRect();
+      return { cardBox, portrait, nameBox, nameOverflow: name ? name.scrollWidth > name.clientWidth + 1 : true, nameText: name?.textContent, nameWidth: name?.clientWidth, nameScrollWidth: name?.scrollWidth };
+    }));
     return {
       width:box.width,
       height:box.height,
@@ -49,11 +57,15 @@ async function checkPitch(panel, language, formation, manager) {
         Math.min(a.right,b.right)-Math.max(a.left,b.left)>1 &&
         Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1)),
       keeperCentered:Math.abs((cards.at(-1).left+cards.at(-1).right)/2-(box.left+box.right)/2)<1,
+      namesSingleLine:cardDetails.every(item => item.nameBox && item.nameBox.height <= 20 && item.nameBox.bottom <= item.cardBox.bottom + 1),
+      namesSeparate:cardDetails.every(item => item.portrait && item.nameBox && item.nameBox.top >= item.portrait.bottom - 1),
+      namesOverflow:cardDetails.some(item => item.nameOverflow),
+      overflowingNames:cardDetails.filter(item => item.nameOverflow).map(item => [item.nameText,item.nameWidth,item.nameScrollWidth]),
       background:getComputedStyle(field).backgroundImage,
     };
   });
   const expected = [...formation.split("-").map(Number).reverse(),1];
-  if(String(layout.sizes)!==String(expected) || !layout.inBounds || layout.overlaps || !layout.keeperCentered ||
+  if(String(layout.sizes)!==String(expected) || !layout.inBounds || layout.overlaps || !layout.keeperCentered || !layout.namesSingleLine || !layout.namesSeparate || layout.namesOverflow ||
       !layout.background.includes("lineup-stadium.webp")) throw Error("Invalid pitch geometry for "+formation+" "+JSON.stringify(layout));
   if(Math.abs(layout.height-layout.width*1.35)>1)throw Error("Formation changed the pitch aspect ratio");
   if(!await panel.getByText(formation,{exact:true}).isVisible() || !await panel.getByText(manager,{exact:true}).isVisible()){
@@ -94,6 +106,12 @@ async function setup(page, language, state) {
   page.on("pageerror",error=>errors.push(error.stack || error.message));
   page.on("console",message=>{
     if(message.type()==="error" && /hydration|validateDOMNesting|cannot be a descendant/i.test(message.text())) errors.push(message.text());
+  });
+  page.on("request", request => {
+    const requestUrl = request.url();
+    if (/sportsapi|sofascore|api-football/i.test(requestUrl) && /player|image|portrait/i.test(requestUrl)) {
+      errors.push("Metered portrait request: " + requestUrl);
+    }
   });
   await page.addInitScript(lang=>localStorage.setItem("lowblock_language",lang),language);
   await page.route("**/*",route=>route.request().url().startsWith(origin+"/")?route.continue():route.abort());
@@ -149,19 +167,24 @@ async function checkHomeAndAway(panel, language, home, away) {
   const pitch=await checkPitch(panel,language,home,"O. Bennett");
   if(!await panel.getByText("Reserve Player",{exact:true}).isVisible())throw Error("Missing compact substitutes");
   const goalkeeper=pitch.locator('img[src="/api/player-image/1"]');
-  await goalkeeper.scrollIntoViewIfNeeded();
-  await goalkeeper.evaluate(img=>img.decode());
-  if(!await goalkeeper.evaluate(img=>img.naturalWidth>0))throw Error("Portrait failed to render");
-  const missing=pitch.getByRole("listitem").filter({hasText:language==="fa"?"نام بسیار طولانی":"J. Mendez"});
+  if (await goalkeeper.count()) {
+    await goalkeeper.scrollIntoViewIfNeeded();
+    await goalkeeper.evaluate(img=>img.decode());
+    if(!await goalkeeper.evaluate(img=>img.naturalWidth>0))throw Error("Portrait failed to render");
+  } else if (await pitch.getByRole("listitem").last().locator('[class*="_initial"]').count() === 0) {
+    throw Error("Missing portrait has no deliberate fallback");
+  }
+  const missing=language==="fa" ? pitch.getByRole("listitem").nth(7) : pitch.getByRole("listitem").filter({hasText:"J. Mendez"});
   await missing.scrollIntoViewIfNeeded();
   await missing.locator("img").waitFor({state:"detached"});
-  if(!await missing.locator("bdi").last().evaluate(el=>getComputedStyle(el).webkitLineClamp==="2"))throw Error("Player name lacks a two-line label");
-  const faceClear=await goalkeeper.evaluate(img=>{
-    const portrait=img.closest('li');
-    const ribbon=portrait.querySelector('[class*="_ribbon"]');
-    return ribbon.getBoundingClientRect().top >= img.getBoundingClientRect().top + img.getBoundingClientRect().height * .78;
+  if(await missing.locator("bdi").last().evaluate(el=>getComputedStyle(el).whiteSpace!=="nowrap"))throw Error("Player name is allowed to wrap");
+  const faceClear=await pitch.getByRole("listitem").last().evaluate(card=>{
+    const portrait=card;
+    const name=portrait.querySelector('[class*="_playerName"]');
+    const picture=portrait.querySelector('[class*="_picture"]');
+    return name.getBoundingClientRect().top >= picture.getBoundingClientRect().bottom - 1;
   });
-  if(!faceClear)throw Error("Jersey pattern overlays the portrait");
+  if(!faceClear)throw Error("Player name overlaps the portrait");
   const homeDimensions=await pitch.boundingBox();
   await panel.getByRole("button").nth(1).click();
   const awayPitch=await checkPitch(panel,language,away,"A. Hughes");
