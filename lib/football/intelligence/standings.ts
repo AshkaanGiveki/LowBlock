@@ -101,7 +101,8 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
     // from the provider rather than silently skipping the competition.
     if (!season?.id) {
       const seasonsResponse = await getSportsApiTournamentSeasons(mapping.sportsApiUniqueTournamentId);
-      const seasons = seasonsResponse?.seasons ?? seasonsResponse?.data ?? [];
+      const seasonsPayload = seasonsResponse as any;
+      const seasons = seasonsPayload?.seasons ?? seasonsPayload?.data ?? [];
       const matching = Array.isArray(seasons)
         ? seasons.find((candidate: any) => {
             const start = Number(String(candidate?.year ?? "").split("/")[0]);
