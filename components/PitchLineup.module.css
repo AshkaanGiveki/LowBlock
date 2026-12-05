@@ -124,7 +124,6 @@
 .field[data-rows="4"] .rows { inset-block: 14.5% 6.3%; }
 .field[data-rows="4"] .row:first-child[data-count="3"] .player:nth-child(2) { transform: translateY(-2.6cqi); }
 .field[data-rows="4"] .row:nth-child(2)[data-count="3"] { width: 70%; }
-.field[data-rows="4"] .goalkeeper { width: 18cqi; }
 .field[data-rows="5"] .rows { inset-block: 10% 5%; }
 .field[data-rows="6"] .rows { inset-block: 9% 5%; }
 
@@ -134,9 +133,6 @@
   flex: none;
   min-width: 0;
 }
-
-.field[data-rows="5"] .player { width: 15.2cqi; }
-.field[data-rows="6"] .player { width: 13.6cqi; }
 
 .goalkeeper {
   --kit-color: #129c48;
@@ -218,9 +214,9 @@
 
 .number {
   position: absolute;
-  z-index: 3;
+  z-index: 6;
   top: auto;
-  bottom: -14%;
+  bottom: -9%;
   left: -5%;
   display: grid;
   width: 31%;

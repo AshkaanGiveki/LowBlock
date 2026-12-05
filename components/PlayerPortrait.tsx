@@ -13,8 +13,9 @@ function Portrait({id,name,number,className,variant}:Omit<PortraitProps,"id"> & 
  const [failed,setFailed]=useState(false);
  const pitch=variant==="pitch";
  const initial=Array.from(name?.trim()||"?")[0];
+ const imageSrc=id&&!failed?`/api/player-image/${id}`:"/images/player-placeholder.svg";
  return <span className={clsx("relative isolate inline-grid shrink-0 place-items-center overflow-hidden text-white",pitch?styles.portrait:"rounded-full bg-[#163c2b]",className)}>
   <span aria-hidden="true" className={pitch?styles.initial:"text-xs font-black"}>{pitch?initial:number??initial}</span>
-  {id&&!failed&&<img src={"/api/player-image/"+id} alt={pitch?"":name??""} loading="lazy" decoding="async" className={clsx("absolute inset-0 h-full w-full object-cover object-top",pitch?styles.photo:"rounded-full bg-[#163c2b]")} onError={()=>setFailed(true)}/>}
+  <img src={imageSrc} alt={pitch?"":name??""} loading="lazy" decoding="async" className={clsx("absolute inset-0 h-full w-full object-cover object-top",pitch?styles.photo:"rounded-full bg-[#163c2b]")} onError={()=>{if(id&&!failed)setFailed(true)}} />
  </span>;
 }
