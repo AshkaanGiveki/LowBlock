@@ -56,7 +56,9 @@ async function main() {
       const { syncVerifiedSportsApiStandings } = await import("../lib/football/intelligence/standings");
       const db = await getDb();
       const now = new Date();
-      const key = now.toISOString().slice(0, 13);
+      // Versioned once so a deployment containing a standings-sync fix can
+      // retry the current hour even if the previous worker already completed.
+      const key = now.toISOString().slice(0, 13) + ":v2";
       // A restart or second worker cannot duplicate the same hourly refresh.
       const claimed = await db.collection<any>("footballIntelligenceRefreshRuns").updateOne({ _id: key }, { $setOnInsert: { createdAt: now, status: "RUNNING" } }, { upsert: true });
       if (!claimed.upsertedCount) return;
