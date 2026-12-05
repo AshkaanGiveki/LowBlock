@@ -15,7 +15,7 @@ function serve(request:Request,bytes:Buffer){
  const etag='"'+createHash("sha256").update(bytes).digest("hex")+'"';
  const headers={"Content-Type":"image/webp","Cache-Control":"public, max-age=86400, stale-while-revalidate=604800","ETag":etag,"X-Content-Type-Options":"nosniff"};
  if(request.headers.get("if-none-match")?.split(",").some(x=>x.trim()===etag))return new NextResponse(null,{status:304,headers});
- return new NextResponse(bytes,{status:200,headers});
+ return new NextResponse(new Uint8Array(bytes),{status:200,headers});
 }
 export async function GET(request:Request,{params}:{params:Promise<{playerId:string}>}){
  const id=(await params).playerId.replace(/\.png$/i,"");
