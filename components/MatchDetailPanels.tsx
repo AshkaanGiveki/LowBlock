@@ -222,6 +222,35 @@ export function FixturesForm({form, ctx}: {form?: History["form"]; ctx: Context}
   </div>;
 }
 
+/** Premium rivalry-style form view used by the match intelligence Form tab. */
+export function RivalryForm({form, ctx}: {form?: History["form"]; ctx: Context}) {
+  const {t, language} = ctx;
+  const sideData = (["home", "away"] as const).map(side => {
+    const fixtures = form?.[side]?.fixtures ?? [];
+    const results = (fixtures.length ? fixtures.map(fixture => fixture.result) : form?.[side]?.results ?? []).slice(-5);
+    const wins = results.filter(result => result === "W").length;
+    const draws = results.filter(result => result === "D").length;
+    return {side, fixtures: [...fixtures].reverse(), results: [...results].reverse(), wins, draws, points: wins * 3 + draws};
+  });
+  if (!sideData.some(item => item.results.length || item.fixtures.length)) return <Empty icon={Activity} title={t("فرم تیم‌ها در دسترس نیست", "Recent form unavailable")} />;
+  const total = Math.max(1, sideData[0].points + sideData[1].points);
+  const resultTone = (result?: string) => result === "W" ? "bg-emerald-400 text-[#071b13]" : result === "D" ? "bg-amber-300 text-[#261b00]" : result === "L" ? "bg-rose-400 text-white" : "bg-white/10 text-white/60";
+  return <section className="w-full overflow-hidden rounded-[1.5rem] border border-white/[.12] bg-[#0d171c] shadow-[0_20px_60px_rgba(0,0,0,.2)]">
+    <header className="border-b border-white/[.1] bg-[radial-gradient(circle_at_50%_-20%,#284b40,#111d23_62%)] px-4 pb-4 pt-5 sm:px-7">
+      <div className="flex items-center justify-between gap-3"><div><p className="text-[10px] font-black uppercase tracking-[.22em] text-emerald-300">{t("فرم و رقابت", "FORM & RIVALRY")}</p><h3 className="mt-1 text-lg font-black tracking-tight sm:text-xl">{t("نبض رقابت", "Rivalry pulse")}</h3></div><Activity className="text-emerald-300" size={22} /></div>
+      <div className="mt-5 grid grid-cols-[1fr_auto_1fr] items-center gap-3" dir="ltr">
+        {sideData.map((item, index) => <div key={item.side} className={"min-w-0 " + (index ? "text-right" : "text-left")}><div className={"flex items-center gap-2 " + (index ? "justify-end" : "justify-start")}><Crest team={ctx[item.side]} language={language} /><div className="min-w-0"><p className="truncate text-sm font-black sm:text-base">{name(ctx[item.side],language)}</p><p className="mt-0.5 text-[10px] text-white/50">{item.points} {t("امتیاز فرم", "form points")}</p></div></div></div>)}
+        <div className="flex size-11 items-center justify-center rounded-full border border-white/15 bg-black/20 text-xs font-black text-white/60">VS</div>
+      </div>
+      <div className="mt-5 h-2 overflow-hidden rounded-full bg-white/10" dir="ltr"><div className="h-full rounded-full bg-gradient-to-r from-emerald-300 via-emerald-400 to-sky-300" style={{width: `${(sideData[0].points / total) * 100}%`}} /></div>
+      <div className="mt-2 flex justify-between text-[10px] font-semibold text-white/45"><span>{t("فرم میزبان", "Home form")}</span><span>{t("فرم مهمان", "Away form")}</span></div>
+    </header>
+    <div className="grid divide-y divide-white/[.08] lg:grid-cols-2 lg:divide-x lg:divide-y-0" dir={language === "fa" ? "rtl" : "ltr"}>
+      {sideData.map(item => <section key={item.side} className="min-w-0 p-4 sm:p-5"><div className="flex items-center justify-between gap-3"><h4 className="flex min-w-0 items-center gap-2 text-sm font-black"><Crest team={ctx[item.side]} language={language} /><span className="truncate">{name(ctx[item.side],language)}</span></h4><div className="flex gap-1" aria-label={t("پنج نتیجه اخیر", "Last five results")}>{[0,1,2,3,4].map(index => <span key={index} className={`grid size-6 place-items-center rounded-full text-[9px] font-black ${resultTone(item.results[index])}`}>{item.results[index] ?? "—"}</span>)}</div></div><div className="mt-3 flex gap-3 text-[10px] text-white/50"><span>{item.wins} {t("برد", "wins")}</span><span>{item.draws} {t("مساوی", "draws")}</span><span>{Math.max(0, item.results.length - item.wins - item.draws)} {t("باخت", "losses")}</span></div>{item.fixtures.length > 0 && <ul className="mt-4 space-y-2">{item.fixtures.map((fixture,i) => <li key={fixture.fixtureId ?? i} className="flex items-center gap-2 rounded-xl border border-white/[.08] bg-white/[.025] px-3 py-2"><span className={`grid size-6 shrink-0 place-items-center rounded-full text-[10px] font-black ${resultTone(fixture.result)}`}>{fixture.result ?? "—"}</span><div className="min-w-0 flex-1"><bdi className="block truncate text-xs font-bold">{fixture.opponent}</bdi><p className="mt-0.5 truncate text-[10px] text-white/45">{fixture.leagueCode && (language === "fa" ? getLeague(fixture.leagueCode)?.faName : getLeague(fixture.leagueCode)?.enName)} · {date(fixture.date,language)} · {fixture.venue === "home" ? t("میزبان", "Home") : t("مهمان", "Away")}</p></div><bdi dir="ltr" className="text-xs font-black tabular-nums">{num(fixture.goalsFor,language)}–{num(fixture.goalsAgainst,language)}</bdi></li>)}</ul>}</section>)}
+    </div>
+  </section>;
+}
+
 export function HeadToHead({duel, meetings, ctx}: {duel?: History["duel"]; meetings: any[]; ctx: Context}) {
   const {t, language} = ctx;
   if (!duel && !meetings.length) return <Empty icon={Swords} title={t("سابقه تقابل در دسترس نیست","Head-to-head unavailable")} />;
