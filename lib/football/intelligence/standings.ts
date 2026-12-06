@@ -113,6 +113,7 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
   }
   let requests = 0;
   let updated = 0;
+  const updatedLeagues: string[] = [];
   const runs = db.collection<any>("standingsSyncRuns");
   for (const [leagueCode, seasonYear] of byLeague) {
     const mapping = COMPETITION_MAPPINGS.find((entry) => entry.code === leagueCode);
@@ -156,11 +157,15 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
     // attempts may retry after a cooldown so a transient provider response
     // cannot permanently suppress standings for the rest of the day.
     const previous = await runs.findOne({ _id: dailyKey }, { projection: { status: 1, finishedAt: 1 } });
-    if (previous?.status === "OK") continue;
+    const materialized = await db.collection<any>("leagueStandings").findOne(
+      { _id: "sportsapi:" + leagueCode + ":" + seasonYear, verified: true },
+      { projection: { updatedAt: 1 } },
+    );
+    if (previous?.status === "OK" && materialized?.updatedAt && now.getTime() - new Date(materialized.updatedAt).getTime() < 48 * 60 * 60_000) continue;
     // Retry an unverified table on the next operational cycle after a short
     // cooldown; a six-hour lockout hid FR1/IT1 after a transient key/provider
     // failure and delayed newly added cup competitions.
-    if (previous?.finishedAt && now.getTime() - new Date(previous.finishedAt).getTime() < 30 * 60_000) continue;
+    if (previous?.status !== "OK" && previous?.finishedAt && now.getTime() - new Date(previous.finishedAt).getTime() < 30 * 60_000) continue;
     const reservation = await runs.updateOne(
       { _id: dailyKey, $or: [{ status: { $exists: false } }, { status: { $in: ["UNVERIFIED", "FAILED", "RESERVED"] } }] },
       { $set: { createdAt: previous?.createdAt ?? now, leagueCode, day: today, status: "RESERVED", startedAt: now } },
@@ -193,6 +198,7 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
     );
     await runs.updateOne({ _id: dailyKey }, { $set: { status: "OK", rows: rows.length, finishedAt: new Date() } });
     updated++;
+    updatedLeagues.push(leagueCode);
   }
-  return { enabled: true, requests, updated };
+  return { enabled: true, requests, updated, updatedLeagues };
 }
