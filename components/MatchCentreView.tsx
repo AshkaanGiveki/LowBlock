@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
-import { Bell, ChevronLeft, Play, Radio, Shield } from "lucide-react";
+import { ChevronLeft, Play, Radio, Shield } from "lucide-react";
 import { TeamCrest } from "./TeamCrest";
 import { PitchLineup } from "./PitchLineup";
 import { MatchReplay } from "./MatchReplay";
@@ -120,19 +120,16 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
   return <section dir={language === "fa" ? "rtl" : "ltr"} lang={language} aria-label="Match Intelligence" data-testid="match-centre"
     className={"min-w-0 overflow-hidden bg-[#0b1115] text-white " + (inModal ? "flex h-full flex-col" : "rounded-[1.4rem] border border-white/[.12] shadow-[0_20px_70px_rgba(0,0,0,.28)]")}>
     <header data-testid="match-score-header" className="shrink-0 bg-[radial-gradient(ellipse_at_50%_0%,#19252c_0%,#0d1419_62%)] px-3 pt-3 sm:px-5 sm:pt-4">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1">
+      <div className="relative flex items-center justify-start">
         {onClose ? <button type="button" onClick={onClose} data-match-close aria-label={t("بستن", "Close")} className={control}>
           <ChevronLeft size={21} className="rtl:rotate-180" />
         </button> : <Link href="/matches" prefetch={false} aria-label={t("بازگشت به مسابقه‌ها","Back to matches")} className={control}>
           <ChevronLeft size={21} className="rtl:rotate-180" />
         </Link>}
-        <div dir="ltr" className="flex items-center justify-center gap-1.5 text-xl font-black tracking-tight sm:text-2xl">
+        <div dir="ltr" className="absolute left-1/2 flex -translate-x-1/2 items-center justify-center gap-1.5 text-xl font-black tracking-tight sm:text-2xl">
           <Image src="/lowblock.png" alt="" width={32} height={32} className="size-7 object-contain sm:size-8" />
           <span>LowBlock</span>
         </div>
-        <Link href="/profile" prefetch={false} aria-label={t("حساب کاربری و یادآوری‌ها","Profile and reminders")} className={control + " justify-self-end"}>
-          <Bell size={17} />
-        </Link>
       </div>
       <span className="sr-only">MATCH INTELLIGENCE</span>
 
