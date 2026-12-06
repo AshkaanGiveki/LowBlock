@@ -15,6 +15,8 @@ const MAX_TRACKED_MATCHES = 64;
 const MAX_LINEUP_TRACKED_MATCHES = 160;
 const LIVE_WINDOW_BEFORE_MS = 90 * 60_000;
 const LIVE_WINDOW_AFTER_MS = 5 * 60 * 60_000;
+const SCORE_CHANNEL_QUIET_MS = 3 * 60_000;
+const MAX_SCORE_CHANNEL_REPLAYS_PER_SYNC = 4;
 
 export function isSportsApiBackgroundServiceRunning(): boolean {
   return isStarted;
@@ -108,6 +110,24 @@ async function performActiveMatchSubscriptionSync(): Promise<void> {
         ws.unsubscribeFromChannel(channel);
         managedChannels.delete(channel);
       }
+    }
+    const socketStatus = ws.getStatus();
+    const channelHealth = new Map(socketStatus.channels.map((entry) => [entry.channel, entry]));
+    let scoreReplays = 0;
+    for (const match of trackedMatches) {
+      if (!socketStatus.connected || scoreReplays >= MAX_SCORE_CHANNEL_REPLAYS_PER_SYNC) break;
+      if (match.status !== "LIVE" && match.status !== "IN_PLAY") continue;
+      const channel = `match:${match.providerMatchId}`;
+      const health = channelHealth.get(channel);
+      if (!health || !managedChannels.has(channel)) continue;
+      const lastActivityAt = Math.max(health.lastDataAt ?? 0, health.lastRetryAt ?? 0, health.ackAt ?? 0);
+      if (now - lastActivityAt < SCORE_CHANNEL_QUIET_MS) continue;
+      // Pongs and traffic for other matches can keep the connection healthy
+      // while this score subscription has stopped delivering updates.
+      ws.unsubscribeFromChannel(channel);
+      ws.subscribeToChannel(channel);
+      scoreReplays += 1;
+      console.info(`[SportsApiBackground] Replayed quiet live score subscription ${channel}`);
     }
     for (const channel of desired) {
       if (!managedChannels.has(channel)) {
