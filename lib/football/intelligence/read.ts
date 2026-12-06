@@ -33,7 +33,7 @@ export async function readMatchIntelligence(
       db.collection<any>("matches").findOne(
         { provider: preferredProvider, providerMatchId: matchId, duplicateOf: { $exists: false }, rawApiResponse: { $exists: true }, $nor: [{ leagueCode: "TR_SC", "rawApiResponse.league.id": 207 }, ...WOMENS_FIXTURE_MONGO_EXCLUSIONS] },
         { projection: {
-          _id: 0, provider: 1, providerMatchId: 1, leagueCode: 1, kickoffAt: 1, status: 1, homeTeam: 1, awayTeam: 1,
+          _id: 0, provider: 1, providerMatchId: 1, leagueCode: 1, seasonStartYear: 1, kickoffAt: 1, status: 1, homeTeam: 1, awayTeam: 1,
           homeGoals: 1, awayGoals: 1, elapsed: 1, providerMinute: 1, homePenaltyGoals: 1, awayPenaltyGoals: 1,
           "rawApiResponse.time.minute": 1, "rawApiResponse.time.elapsed": 1, "rawApiResponse.minute": 1, "rawApiResponse.elapsed": 1,
         } },
@@ -99,9 +99,27 @@ export async function readMatchIntelligence(
     // Provider IDs are not interchangeable. SportsAPI snapshots must never be
     // attached to an API-Football fixture with a coincidentally equal ID.
     const snapshot = match.provider === "sportsapi" && details?.provider === "sportsapi" ? details : null;
-    const historical = Array.isArray(insights)
+    let historical = Array.isArray(insights)
       ? insights.find((item) => item.provider === match.provider) ?? null
       : null;
+    // A standings refresh can complete just after the hourly intelligence
+    // materializer. Read the verified table by competition as a safe fallback
+    // so the match page becomes available immediately without another provider
+    // request.
+    if (match.provider === "sportsapi" && match.leagueCode && Number.isInteger(match.seasonStartYear) && historical?.standingsVerified !== true) {
+      const table = await db.collection<any>("leagueStandings").findOne(
+        { _id: "sportsapi:" + match.leagueCode + ":" + match.seasonStartYear, verified: true },
+        { projection: { rows: 1, updatedAt: 1, competitionKind: 1, standingType: 1 } },
+      );
+      if (table?.rows?.length) historical = {
+        ...(historical ?? { provider: match.provider, matchId }),
+        standings: table.rows,
+        standingsVerified: true,
+        standingsUpdatedAt: table.updatedAt,
+        standingsKind: table.competitionKind,
+        standingType: table.standingType,
+      };
+    }
     const local = historical?.local ?? null;
     const providerHistory = match.provider === "sportsapi" ? historical?.providerHistory ?? null : null;
     const canonicalFinal = ["FINISHED", "FT", "AET", "VOID", "CANCELLED", "POSTPONED"].includes(String(match.status).toUpperCase());
