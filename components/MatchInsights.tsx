@@ -104,9 +104,15 @@ export function MatchInsightsPanel({ matchId, initialMatch }: { matchId: string;
   ] as const;
   const localForm = intelligence?.historical?.local?.form;
   const providerForm = intelligence?.historical?.providerHistory?.form;
+  const formSide = (providerSide: any, localSide: any[] | undefined) => {
+    const hasProviderData = Boolean(providerSide?.fixtures?.length || providerSide?.results?.length);
+    if (hasProviderData) return providerSide;
+    const fixtures = localSide ?? [];
+    return { fixtures, results: fixtures.map((item: any) => item.result), position: null };
+  };
   const form = {
-    home: providerForm?.home ?? { fixtures: localForm?.home ?? [], results: (localForm?.home ?? []).map((item: any) => item.result), position: null },
-    away: providerForm?.away ?? { fixtures: localForm?.away ?? [], results: (localForm?.away ?? []).map((item: any) => item.result), position: null },
+    home: formSide(providerForm?.home, localForm?.home),
+    away: formSide(providerForm?.away, localForm?.away),
   };
   const standings = intelligence?.historical?.standingsVerified ? intelligence.historical.standings ?? [] : [];
 

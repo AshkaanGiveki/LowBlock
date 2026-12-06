@@ -53,9 +53,15 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
   // across every competition. Merge per side so one missing provider side
   // never makes the Form tab look empty.
   const localForm = info?.historical?.local?.form;
+  const formSide = (providerSide: any, localSide: any[] | undefined) => {
+    const hasProviderData = Boolean(providerSide?.fixtures?.length || providerSide?.results?.length);
+    if (hasProviderData) return providerSide;
+    const fixtures = localSide ?? [];
+    return { fixtures, results: fixtures.map((fixture: any) => fixture.result), position: null };
+  };
   const form = {
-    home: provider?.form?.home ?? { fixtures: localForm?.home ?? [], results: (localForm?.home ?? []).map((fixture: any) => fixture.result), position: null },
-    away: provider?.form?.away ?? { fixtures: localForm?.away ?? [], results: (localForm?.away ?? []).map((fixture: any) => fixture.result), position: null },
+    home: formSide(provider?.form?.home, localForm?.home),
+    away: formSide(provider?.form?.away, localForm?.away),
   };
   const status = String(live?.score?.status || match?.status || "SCHEDULED").toUpperCase();
   const phase = matchPhase(status);

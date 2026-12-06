@@ -36,7 +36,7 @@ export type H2HFixture = {
 };
 
 function validFixture(row: Fixture): boolean {
-  return row?.status === "FINISHED" &&
+  return ["FINISHED", "FT", "AET"].includes(String(row?.status ?? "").toUpperCase()) &&
     Number.isFinite(row.homeGoals) && Number.isFinite(row.awayGoals) &&
     Number.isFinite(new Date(row.kickoffAt).getTime()) &&
     Number.isFinite(Number(row.homeTeam?.id)) &&
@@ -87,7 +87,7 @@ export async function buildLocalHistory(db: Db, match: Fixture) {
     return { form: { home: [], away: [] }, h2h: [], coverage: "partial-imported-fixtures" as const };
   }
   const collection = db.collection<Fixture>("matches");
-  const base = { provider: match.provider, status: "FINISHED", kickoffAt: { $lt: cutoff }, duplicateOf: { $exists: false }, $nor: WOMENS_FIXTURE_MONGO_EXCLUSIONS };
+  const base = { provider: match.provider, status: { $in: ["FINISHED", "FT", "AET"] }, kickoffAt: { $lt: cutoff }, duplicateOf: { $exists: false }, $nor: WOMENS_FIXTURE_MONGO_EXCLUSIONS };
   const teamQuery = (id: number) => ({
     ...base,
     $or: [{ "homeTeam.id": id }, { "awayTeam.id": id }],
