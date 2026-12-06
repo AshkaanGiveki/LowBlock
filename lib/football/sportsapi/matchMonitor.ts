@@ -206,7 +206,7 @@ function reconcileScoreFromIncidents(snapshot: LiveMatchSnapshot, incidents: Liv
     .filter((incident) => incident.type === "period")
     .map((incident) => String(incident.detail || "").toLowerCase());
   const latest=periodDetails.at(-1)??"";
-  if (/^(aet|ap|after extra time|after penalties|ended)$/.test(latest) || (/^(ft|full time)$/.test(latest) && (snapshot.score.status === "FINISHED" || (latestScore && latestScore.home !== latestScore.away)))) {
+  if (/^(aet|ap|after extra time|after penalties|ended)$/.test(latest) || /^(ft|full time)$/.test(latest)) {
     snapshot.score.status = "FINISHED";
     const finalIncident = incidents.filter(incident => incident.type === "period" && /\b(ft|aet|ap)\b|full time|ended/i.test(String(incident.detail ?? ""))).at(-1);
     if (finalIncident && Number.isFinite(finalIncident.time) && finalIncident.time > 0) snapshot.score.elapsed = finalIncident.time;

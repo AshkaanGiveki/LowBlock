@@ -18,6 +18,7 @@ const MAX_TRACKED_MATCHES = 96;
 const MAX_LINEUP_TRACKED_MATCHES = 160;
 const LIVE_WINDOW_BEFORE_MS = 90 * 60_000;
 const LIVE_WINDOW_AFTER_MS = 5 * 60 * 60_000;
+const STALE_LIVE_RECOVERY_WINDOW_MS = 72 * 60 * 60_000;
 const SCORE_CHANNEL_QUIET_MS = 3 * 60_000;
 const MAX_SCORE_CHANNEL_REPLAYS_PER_SYNC = 4;
 
@@ -51,8 +52,26 @@ async function performActiveMatchSubscriptionSync(): Promise<void> {
       .sort({ kickoffAt: 1 })
       .limit(500)
       .toArray();
+    // A worker restart or a dropped halftime subscription can leave a match
+    // marked LIVE/PAUSED after it has fallen outside the normal five-hour
+    // window. Re-admit recent live-like rows so their score channel can emit
+    // the final snapshot and finalize the canonical result.
+    const staleLive = await db.collection<any>("matches").find({
+      provider: "sportsapi",
+      duplicateOf: { $exists: false }, rawApiResponse: { $exists: true },
+      $nor: [{ leagueCode: "TR_SC", "rawApiResponse.league.id": 207 }, ...WOMENS_FIXTURE_MONGO_EXCLUSIONS],
+      kickoffAt: { $gte: new Date(now - STALE_LIVE_RECOVERY_WINDOW_MS), $lt: new Date(now - LIVE_WINDOW_AFTER_MS) },
+      status: { $in: ["LIVE", "IN_PLAY", "PAUSED", "HALFTIME", "BREAK", "SUSPENDED"] },
+    }).project({ providerMatchId: 1, status: 1, kickoffAt: 1 }).sort({ kickoffAt: -1 }).limit(MAX_TRACKED_MATCHES).toArray();
+    const knownIds = new Set(matches.map((match) => String(match.providerMatchId)));
+    for (const match of staleLive) if (!knownIds.has(String(match.providerMatchId))) matches.push(match);
     // Prefer genuinely active fixtures and just-started matches over distant kickoff or stale LIVE rows.
-    const priority=(m:any)=>{const delta=new Date(m.kickoffAt).getTime()-now;return delta<=0&&delta>=-150*60000?0:delta>0?1:2};
+    const priority=(m:any)=>{
+      const status = String(m.status ?? "").toUpperCase();
+      if (["LIVE", "IN_PLAY", "PAUSED", "HALFTIME", "BREAK", "SUSPENDED"].includes(status)) return 0;
+      const delta=new Date(m.kickoffAt).getTime()-now;
+      return delta<=0&&delta>=-150*60000?1:delta>0?2:3;
+    };
     matches.sort((a,b)=>priority(a)-priority(b)||Math.abs(new Date(a.kickoffAt).getTime()-now)-Math.abs(new Date(b.kickoffAt).getTime()-now));
     const lineupMatches = matches.slice(0, MAX_LINEUP_TRACKED_MATCHES);
     const trackedMatches = matches.slice(0, MAX_TRACKED_MATCHES);
