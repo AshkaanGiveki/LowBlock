@@ -165,9 +165,10 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
     const previous = await runs.findOne({ _id: dailyKey }, { projection: { status: 1, finishedAt: 1 } });
     const materialized = await db.collection<any>("leagueStandings").findOne(
       { _id: "sportsapi:" + leagueCode + ":" + seasonYear, verified: true },
-      { projection: { updatedAt: 1 } },
+      { projection: { updatedAt: 1, rows: 1 } },
     );
-    if (previous?.status === "OK" && materialized?.updatedAt && now.getTime() - new Date(materialized.updatedAt).getTime() < 48 * 60 * 60_000) continue;
+    const hasMaterializedForm = Array.isArray(materialized?.rows) && materialized.rows.every((row: any) => Array.isArray(row?.form));
+    if (previous?.status === "OK" && hasMaterializedForm && materialized?.updatedAt && now.getTime() - new Date(materialized.updatedAt).getTime() < 48 * 60 * 60_000) continue;
     // Retry an unverified table on the next operational cycle after a short
     // cooldown; a six-hour lockout hid FR1/IT1 after a transient key/provider
     // failure and delayed newly added cup competitions.
@@ -195,7 +196,7 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
     // competition/season; never request another provider endpoint for it.
     const teamIds = rows.map((row) => row.team.id);
     const recentFixtures = await db.collection<any>("matches").find({
-      provider: "sportsapi", leagueCode, seasonStartYear: seasonYear,
+      provider: "sportsapi", leagueCode,
       status: { $in: ["FINISHED", "FT", "AET"] }, duplicateOf: { $exists: false },
       homeGoals: { $ne: null }, awayGoals: { $ne: null },
       $or: [{ "homeTeam.id": { $in: teamIds } }, { "awayTeam.id": { $in: teamIds } }],

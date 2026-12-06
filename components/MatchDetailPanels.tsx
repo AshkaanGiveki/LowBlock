@@ -321,22 +321,22 @@ export function MatchStandings({rows,updatedAt,standingType,ctx}: {rows: any[]; 
       </div>
     </div>
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t("جدول قابل پیمایش", "Scrollable standings table")}>
-      <table className="w-full min-w-[49rem] border-collapse text-start text-xs">
+      <table className="w-full min-w-[50rem] border-collapse text-start text-[11px]">
         <caption className="sr-only">{formLabel}</caption>
         <thead className="bg-[#142229] text-white/60"><tr>
-          <th scope="col" className="sticky start-0 z-10 w-10 bg-[#142229] px-2 py-3 text-center">#</th>
+          <th scope="col" className="w-9 px-2 py-2 text-center">#</th>
           <th scope="col" className="sticky start-10 z-10 min-w-44 bg-[#142229] px-2 py-3 text-start">{t("تیم", "Club")}</th>
-          {columns.map(([key,label,short], index) => <th scope="col" key={key} title={label} aria-label={label} className={(index < 2 ? "sticky z-10 bg-[#142229] " : "") + "whitespace-nowrap px-3 py-3 text-center"}>{short}</th>)}
+          {columns.map(([key,label,short]) => <th scope="col" key={key} title={label} aria-label={label} className="whitespace-nowrap px-2 py-2 text-center">{short}</th>)}
           <th scope="col" title={formLabel} aria-label={formLabel} className="whitespace-nowrap px-3 py-3 text-center">{t("فرم", "Form")}</th>
         </tr></thead>
         <tbody className="divide-y divide-white/[.07]">{[...rows].sort((a,b) => a.rank - b.rank).map((row,i) => {
           const active = row.team?.id != null && [ctx.home,ctx.away].some(team => team.id != null && String(team.id) === String(row.team.id));
           const form = Array.isArray(row.form) ? row.form.slice(-5) : [];
           return <tr key={row.team?.id ?? i} className={active ? "bg-emerald-300/[.10]" : "odd:bg-white/[.025]"}>
-            <td className={(active ? "bg-[#16372b] " : "bg-[#0f191d] ") + "sticky start-0 z-[1] px-2 py-3 text-center font-bold tabular-nums text-white/80"}>{num(row.rank,language)}</td>
-            <th scope="row" className={(active ? "bg-[#16372b] text-emerald-200 " : "bg-[#0f191d] ") + "sticky start-10 z-[1] min-w-44 px-2 py-3 text-start font-semibold"}><TeamName team={row.team ?? {}} language={language} /></th>
-            {columns.map(([key], index) => <td key={key} className={(index < 2 ? "sticky z-[1] bg-[#0f191d] " : "") + "px-3 py-3 text-center tabular-nums " + (key === "points" ? "font-black text-emerald-200" : "text-white/75")}>{num(row[key],language)}</td>)}
-            <td className="px-3 py-3"><div className="flex justify-center gap-1" aria-label={formLabel}>{[0,1,2,3,4].map(index => { const result = String(form[index] ?? "").toUpperCase(); const colour = result === "W" ? "bg-emerald-400" : result === "D" ? "bg-amber-300" : result === "L" ? "bg-rose-400" : "bg-white/15"; return <span key={index} title={result || "—"} className={`size-2.5 rounded-full ${colour}`} />; })}</div></td>
+            <td className={(active ? "bg-[#16372b] " : "") + "px-2 py-1.5 text-center font-bold tabular-nums text-white/80"}>{num(row.rank,language)}</td>
+            <th scope="row" className={(active ? "text-emerald-200 " : "") + "min-w-40 px-2 py-1.5 text-start font-semibold"}><span className="flex items-center gap-2"><TeamCrest name={name(row.team ?? {},language)} logo={row.team?.logoUrl || row.team?.logo || (row.team?.id ? `/api/team-logo/${row.team.id}` : null)} className="!size-6 rounded-md object-contain" /><bdi className="truncate">{name(row.team ?? {},language)}</bdi></span></th>
+            {columns.map(([key]) => <td key={key} className={"px-2 py-1.5 text-center tabular-nums " + (key === "points" ? "font-black text-emerald-200" : "text-white/75")}>{num(row[key],language)}</td>)}
+            <td className="px-2 py-1.5"><div className="flex justify-center gap-1" aria-label={formLabel}>{[0,1,2,3,4].map(index => { const result = String(form[index] ?? "").toUpperCase(); const colour = result === "W" ? "bg-emerald-400" : result === "D" ? "bg-amber-300" : result === "L" ? "bg-rose-400" : "bg-white/15"; return <span key={index} title={result || "—"} className={`size-2 rounded-full ${colour}`} />; })}</div></td>
           </tr>;
         })}</tbody>
       </table>
