@@ -46,6 +46,7 @@ type LineupsData = {
 export function MatchInsightsPanel({ matchId, initialMatch }: { matchId: string; initialMatch?: any }) {
   const { language, t } = useLanguage();
   const [lineups, setLineups] = useState<LineupsData | null>(null);
+  const [incidents, setIncidents] = useState<any[]>([]);
   const [matchData, setMatchData] = useState<any>(null);
   const [h2hData, setH2hData] = useState<H2HMeeting[]>([]);
   const [intelligence, setIntelligence] = useState<any>(null);
@@ -68,10 +69,38 @@ export function MatchInsightsPanel({ matchId, initialMatch }: { matchId: string;
     ])
       .then(([analytics, insights, intel]) => {
         if (!mounted) return;
+        const intelligenceMatch = intel?.match;
+        const analyticsMatch = analytics?.match;
+        const mergedMatch = intelligenceMatch || analyticsMatch
+          ? {
+              ...initialMatch,
+              ...analyticsMatch,
+              ...intelligenceMatch,
+              homeTeam: {
+                ...initialMatch?.homeTeam,
+                ...analyticsMatch?.homeTeam,
+                ...intelligenceMatch?.homeTeam,
+              },
+              awayTeam: {
+                ...initialMatch?.awayTeam,
+                ...analyticsMatch?.awayTeam,
+                ...intelligenceMatch?.awayTeam,
+              },
+            }
+          : null;
         if (analytics) {
-          const data=analytics.match;
-          if(data)setMatchData({...initialMatch,...data,homeTeam:{...initialMatch?.homeTeam,...data.homeTeam,faName:data.homeTeam?.faName||initialMatch?.homeTeam?.faName,logoUrl:data.homeTeam?.logoUrl||initialMatch?.homeTeam?.logoUrl},awayTeam:{...initialMatch?.awayTeam,...data.awayTeam,faName:data.awayTeam?.faName||initialMatch?.awayTeam?.faName,logoUrl:data.awayTeam?.logoUrl||initialMatch?.awayTeam?.logoUrl}});
+          setMatchData(mergedMatch);
           setLineups(analytics.liveDetails?.lineups ?? null);
+          setIncidents(analytics.liveDetails?.incidents ?? []);
+        }
+        // Match Details and the prediction modal must render from the same
+        // live intelligence snapshot. It is fresher than the analytics
+        // response and carries the exact lineup/event payload used by the
+        // shared PitchLineup component.
+        if (intel?.match || intel?.live) {
+          setMatchData(mergedMatch);
+          setLineups(intel.live?.lineups ?? analytics?.liveDetails?.lineups ?? null);
+          setIncidents(intel.live?.incidents ?? analytics?.liveDetails?.incidents ?? []);
         }
         if (insights && Array.isArray(insights.h2h)) {
           setH2hData(insights.h2h);
@@ -131,7 +160,7 @@ export function MatchInsightsPanel({ matchId, initialMatch }: { matchId: string;
           match={matchData}
           language={language}
           t={t}
-          incidents={[]}
+          incidents={incidents}
         />
       ) : activeTab === "lineups" ? (
         <div className="rounded-2xl border border-dashed border-[#1a382d] bg-[#07100c]/60 p-5 text-center">
