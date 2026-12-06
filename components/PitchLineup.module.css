@@ -375,7 +375,19 @@
 .squadList li + li { border-top: 1px solid #ffffff12; }
 .squadList bdi { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .squadPortrait { position: relative; display: flex; flex: none; }
-.reserveBadges { position: absolute; inset-block-start: 0; inset-inline-end: 0; display: flex; border-radius: 5px; background: #071219; }
+.reserveBadges {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: -.3rem;
+  inset-inline-end: -.3rem;
+  display: flex;
+  padding: 2px;
+  border: 1px solid #ffffff2a;
+  border-radius: 6px;
+  background: #071219f2;
+  box-shadow: 0 2px 6px #0009;
+  transform: translateY(-35%);
+}
 .position { margin-inline-start: auto; color: #bdc9c4; font-size: .7rem; }
 .compactList { display: flex; gap: .65rem; overflow-x: auto; padding: .2rem .1rem .35rem; }
 .compactList li {
