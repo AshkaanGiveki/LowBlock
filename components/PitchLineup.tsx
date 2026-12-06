@@ -30,6 +30,8 @@ type TeamIdentity = {
   logoUrl?: string | null;
   teamColors?: { primary?: string; secondary?: string };
   colors?: { primary?: string; secondary?: string };
+  managerName?: string;
+  coachName?: string;
   manager?: Staff;
   coach?: Staff;
 };
@@ -106,7 +108,7 @@ export function PitchLineup({ lineups, match, language, t, incidents, showSquad 
   };
   const team = teams[side];
   const crest = team?.logoUrl || team?.logo;
-  const manager = lineup.managerName?.trim() || staffName(lineup.manager) || staffName(lineup.coach) || staffName(team?.manager) || staffName(team?.coach);
+  const manager = lineup.managerName?.trim() || staffName(lineup.manager) || staffName(lineup.coach) || team?.managerName?.trim() || team?.coachName?.trim() || staffName(team?.manager) || staffName(team?.coach);
   const counts = formationRows(lineup.formation, 11);
   const pitchRows = counts && lineup.players.length === 11 && splitPlayers(lineup.players, counts);
   const sideIncidents = incidents.filter(incident => incident.isHome === (side === "home"));

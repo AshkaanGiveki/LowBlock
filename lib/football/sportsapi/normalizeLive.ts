@@ -3,6 +3,12 @@ import type { LiveLineups, LiveLineupPlayer, LiveStatGroup, LiveMatchScore } fro
 const record=(v:unknown):v is Record<string,any>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const safeKey=(k:string)=>!["__proto__","constructor","prototype"].includes(k);
 const text=(v:unknown)=>typeof v==="string"&&v.trim()?v.trim():undefined;
+const personName=(v:unknown):string|undefined=>{
+  if(typeof v==="string")return text(v);
+  if(Array.isArray(v))return personName(v[0]);
+  if(!record(v))return undefined;
+  return text(v.name??v.shortName??v.fullName??v.displayName??v.person?.name??v.coach?.name??v.manager?.name);
+};
 const num=(v:unknown):number|null=>{
   if(typeof v==="string"&&/^\d+$/.test(v))v=Number(v);
   return typeof v==="number"&&Number.isSafeInteger(v)&&v>=0?v:null;
@@ -69,8 +75,12 @@ export function normalizeLineups(input:any,prior:LiveLineups|null):LiveLineups|n
   if(!record(root))return prior;
   const side=(key:"home"|"away")=>{
     const x=root[key],old=prior?.[key];
-    const managerName = text(x?.managerName) ?? text(x?.manager?.name) ?? text(x?.manager)
-      ?? text(x?.coach?.name) ?? text(x?.coach) ?? old?.managerName;
+    // SportsAPI has emitted manager metadata in several lineup revisions:
+    // directly on the side, nested under team/coach, and in root managers
+    // or coaches maps. Accept all of them without changing the public shape.
+    const rootPerson = root?.managers?.[key] ?? root?.coaches?.[key] ?? d?.managers?.[key] ?? d?.coaches?.[key];
+    const managerName = personName(x?.managerName) ?? personName(x?.manager) ?? personName(x?.coach)
+      ?? personName(x?.team?.manager) ?? personName(x?.team?.coach) ?? personName(rootPerson) ?? old?.managerName;
     const manager = managerName ? { managerName } : {};
     const list=Array.isArray(x?.players)?x.players:[];
     const players:LiveLineupPlayer[]=[], subs:LiveLineupPlayer[]=[];
