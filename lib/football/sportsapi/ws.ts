@@ -14,6 +14,9 @@ export class SportsApiWebSocketManager {
   private connectTimer:ReturnType<typeof setTimeout>|null=null;
   private reconnectTimer:ReturnType<typeof setTimeout>|null=null;
   private health=new Map<string,{ackAt:number|null,lastDataAt:number|null,lastRetryAt:number,errors:number}>();
+  private subscriptionQueue:string[]=[];
+  private queuedSubscriptions=new Set<string>();
+  private subscriptionTimer:ReturnType<typeof setTimeout>|null=null;
   private natsConnected:boolean|null=null;
 
   constructor() {}
@@ -33,18 +36,16 @@ export class SportsApiWebSocketManager {
     if (this.activeSubscriptions.has(channel)) return;
     this.activeSubscriptions.add(channel);
     this.health.set(channel,{ackAt:null,lastDataAt:null,lastRetryAt:Date.now(),errors:0});
-    if (this.ws !== null && this.ws.readyState === 1) {
-      this.ws.send(JSON.stringify({ action: "subscribe", channel }));
-    }
+    this.enqueueSubscription(channel);
   }
 
   public unsubscribeFromChannel(channel: string) {
     if (!this.activeSubscriptions.has(channel)) return;
     this.activeSubscriptions.delete(channel);
     this.health.delete(channel);
-    if (this.ws !== null && this.ws.readyState === 1) {
-      this.ws.send(JSON.stringify({ action: "unsubscribe", channel }));
-    }
+    this.queuedSubscriptions.delete(channel);
+    this.subscriptionQueue=this.subscriptionQueue.filter(item=>item!==channel);
+    if (this.ws !== null && this.ws.readyState === 1) this.ws.send(JSON.stringify({ action: "unsubscribe", channel }));
   }
 
   public addListener(cb: WsMessageCallback) {
@@ -90,9 +91,10 @@ export class SportsApiWebSocketManager {
         for (const channel of this.activeSubscriptions) {
           if (this.ws !== null && this.ws.readyState === 1) {
             this.health.set(channel,{ackAt:null,lastDataAt:null,lastRetryAt:Date.now(),errors:0});
-            this.ws.send(JSON.stringify({ action: "subscribe", channel }));
+            this.enqueueSubscription(channel);
           }
         }
+        this.flushSubscriptionQueue();
 
         // Setup ping every 30s to keep connection alive
         if (this.pingInterval) clearInterval(this.pingInterval);
@@ -101,7 +103,7 @@ export class SportsApiWebSocketManager {
             if(Date.now()-this.lastFrameAt>90000){this.cleanup();this.scheduleReconnect();return}
             this.ws.send(JSON.stringify({ action: "ping", channel:"live-scores" }));
             // Retry unacknowledged subscriptions, not quiet acknowledged data streams.
-            for(const [channel,h] of this.health)if(!h.ackAt&&Date.now()-h.lastRetryAt>60000&&h.errors<3){h.lastRetryAt=Date.now();h.errors++;this.ws.send(JSON.stringify({action:"subscribe",channel}))}
+            for(const [channel,h] of this.health)if(!h.ackAt&&Date.now()-h.lastRetryAt>60000&&h.errors<3){h.lastRetryAt=Date.now();h.errors++;this.enqueueSubscription(channel)}
           }
         }, 30000);
         this.pingInterval.unref?.();
@@ -159,6 +161,7 @@ export class SportsApiWebSocketManager {
       clearInterval(this.pingInterval);
       this.pingInterval = null;
     }
+    if(this.subscriptionTimer){clearTimeout(this.subscriptionTimer);this.subscriptionTimer=null}
     if (this.ws) {
       this.ws.onopen = null;
       this.ws.onmessage = null;
@@ -169,6 +172,30 @@ export class SportsApiWebSocketManager {
       }
       this.ws = null;
     }
+  }
+
+  /**
+   * SportsAPI can silently drop a burst of subscribe frames. Keep one small
+   * paced queue for initial connection/reconnect and for unacknowledged retry.
+   */
+  private enqueueSubscription(channel:string){
+    if(!this.activeSubscriptions.has(channel)||this.queuedSubscriptions.has(channel))return;
+    this.queuedSubscriptions.add(channel);
+    this.subscriptionQueue.push(channel);
+    this.flushSubscriptionQueue();
+  }
+
+  private flushSubscriptionQueue(){
+    if(this.subscriptionTimer||!this.ws||this.ws.readyState!==1)return;
+    const channel=this.subscriptionQueue.shift();
+    if(!channel){this.queuedSubscriptions.clear();return}
+    this.queuedSubscriptions.delete(channel);
+    if(this.activeSubscriptions.has(channel)){
+      const health=this.health.get(channel);
+      if(health&&!health.ackAt){health.lastRetryAt=Date.now();this.ws.send(JSON.stringify({action:"subscribe",channel}))}
+    }
+    this.subscriptionTimer=setTimeout(()=>{this.subscriptionTimer=null;this.flushSubscriptionQueue()},150);
+    this.subscriptionTimer.unref?.();
   }
 
   private scheduleReconnect() {

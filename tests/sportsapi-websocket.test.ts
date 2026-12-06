@@ -65,7 +65,9 @@ describe("sportsapi websocket manager", () => {
     ws.connect();
 
     // Wait for mock connection to open
-    await new Promise((r) => setTimeout(r, 25));
+    // Subscriptions are deliberately paced to avoid the provider dropping a
+    // burst during reconnect; allow the small queue to flush both channels.
+    await new Promise((r) => setTimeout(r, 220));
 
     const status = ws.getStatus();
     expect(status.connected).toBe(true);

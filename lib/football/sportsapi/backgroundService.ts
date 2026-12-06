@@ -48,7 +48,7 @@ async function performActiveMatchSubscriptionSync(): Promise<void> {
         kickoffAt: { $gte: fromTime, $lte: toTime },
         status: { $in: ["LIVE", "IN_PLAY", "PAUSED", "HALFTIME", "BREAK", "SUSPENDED", "SCHEDULED"] },
       })
-      .project({ providerMatchId: 1, status: 1, kickoffAt: 1 })
+      .project({ providerMatchId: 1, status: 1, kickoffAt: 1, homeGoals: 1, awayGoals: 1 })
       .sort({ kickoffAt: 1 })
       .limit(500)
       .toArray();
@@ -61,14 +61,20 @@ async function performActiveMatchSubscriptionSync(): Promise<void> {
       duplicateOf: { $exists: false }, rawApiResponse: { $exists: true },
       $nor: [{ leagueCode: "TR_SC", "rawApiResponse.league.id": 207 }, ...WOMENS_FIXTURE_MONGO_EXCLUSIONS],
       kickoffAt: { $gte: new Date(now - STALE_LIVE_RECOVERY_WINDOW_MS), $lt: new Date(now - LIVE_WINDOW_AFTER_MS) },
-      status: { $in: ["LIVE", "IN_PLAY", "PAUSED", "HALFTIME", "BREAK", "SUSPENDED"] },
-    }).project({ providerMatchId: 1, status: 1, kickoffAt: 1 }).sort({ kickoffAt: -1 }).limit(MAX_TRACKED_MATCHES).toArray();
+      $or: [
+        { status: { $in: ["LIVE", "IN_PLAY", "PAUSED", "HALFTIME", "BREAK", "SUSPENDED"] } },
+        // A pre-fix snapshot could leave a started match as SCHEDULED while
+        // already carrying a provider score. Keep it in recovery too.
+        { status: "SCHEDULED", $or: [{ homeGoals: { $ne: null } }, { awayGoals: { $ne: null } }] },
+      ],
+    }).project({ providerMatchId: 1, status: 1, kickoffAt: 1, homeGoals: 1, awayGoals: 1 }).sort({ kickoffAt: -1 }).limit(MAX_TRACKED_MATCHES).toArray();
     const knownIds = new Set(matches.map((match) => String(match.providerMatchId)));
     for (const match of staleLive) if (!knownIds.has(String(match.providerMatchId))) matches.push(match);
     // Prefer genuinely active fixtures and just-started matches over distant kickoff or stale LIVE rows.
     const priority=(m:any)=>{
       const status = String(m.status ?? "").toUpperCase();
-      if (["LIVE", "IN_PLAY", "PAUSED", "HALFTIME", "BREAK", "SUSPENDED"].includes(status)) return 0;
+      const hasProviderScore = m.homeGoals != null || m.awayGoals != null;
+      if (["LIVE", "IN_PLAY", "PAUSED", "HALFTIME", "BREAK", "SUSPENDED"].includes(status) || (status === "SCHEDULED" && hasProviderScore)) return 0;
       const delta=new Date(m.kickoffAt).getTime()-now;
       return delta<=0&&delta>=-150*60000?1:delta>0?2:3;
     };

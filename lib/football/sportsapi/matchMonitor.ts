@@ -206,6 +206,10 @@ function reconcileScoreFromIncidents(snapshot: LiveMatchSnapshot, incidents: Liv
     .filter((incident) => incident.type === "period")
     .map((incident) => String(incident.detail || "").toLowerCase());
   const latest=periodDetails.at(-1)??"";
+  if (/^(ht|halftime|half time)$/.test(latest) && snapshot.score.status !== "FINISHED") {
+    snapshot.score.status = "HALFTIME";
+    snapshot.score.elapsed = 45;
+  }
   if (/^(aet|ap|after extra time|after penalties|ended)$/.test(latest) || /^(ft|full time)$/.test(latest)) {
     snapshot.score.status = "FINISHED";
     const finalIncident = incidents.filter(incident => incident.type === "period" && /\b(ft|aet|ap)\b|full time|ended/i.test(String(incident.detail ?? ""))).at(-1);
@@ -698,7 +702,7 @@ class MatchMonitorService {
       };
       // A stats or lineup packet can arrive before the first score packet.
       // Do not write the empty snapshot’s default scheduled status over a real fixture.
-      if (this.confirmedStatus.has(matchId) || snapshot.score.status === "FINISHED") updateFields.status = snapshot.score.status;
+      if (this.confirmedStatus.has(matchId) || snapshot.score.status !== "SCHEDULED") updateFields.status = snapshot.score.status;
       if (snapshot.score.home !== null && snapshot.score.home !== undefined) {
         updateFields.homeGoals = snapshot.score.home;
       }
