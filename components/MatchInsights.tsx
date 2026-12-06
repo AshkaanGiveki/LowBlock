@@ -9,7 +9,7 @@ import { teamName } from "@/lib/football/team-names";
 import { PitchLineup } from "./PitchLineup";
 import { TeamCrest } from "./TeamCrest";
 import { LocalShortDate } from "@/components/LocalDateTime";
-import { MatchStandings, RivalryForm, HeadToHead, type Context } from "./MatchDetailPanels";
+import { MatchStandings, RivalryFormV2, HeadToHead, type Context } from "./MatchDetailPanels";
 
 type H2HMeeting = {
   fixtureId: string;
@@ -141,7 +141,7 @@ export function MatchInsightsPanel({ matchId, initialMatch }: { matchId: string;
           </p>
         </div>
       ) : activeTab === "standings" ? <MatchStandings rows={standings} updatedAt={intelligence?.historical?.standingsUpdatedAt} standingType={intelligence?.historical?.standingType} ctx={context} />
-        : activeTab === "form" ? <RivalryForm form={form} ctx={context} />
+        : activeTab === "form" ? <RivalryFormV2 form={form} ctx={context} />
         : <HeadToHead duel={intelligence?.historical?.providerHistory?.duel} meetings={intelligence?.historical?.local?.h2h ?? h2hData} ctx={context} />}
     </motion.div>
   );

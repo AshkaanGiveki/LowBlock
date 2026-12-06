@@ -75,9 +75,11 @@ export function parseSportsApiTeamLast(response: unknown, teamId: number, cutoff
     const goalsFor = home ? goalsHome : goalsAway;
     const goalsAgainst = home ? goalsAway : goalsHome;
     const opponent = home ? event?.awayTeam?.name : event?.homeTeam?.name;
+    const opponentTeam = home ? event?.awayTeam : event?.homeTeam;
     if (typeof opponent !== "string" || !opponent.trim()) continue;
     output.push({
       fixtureId: String(id), date: start.toISOString(), opponent,
+      opponentTeam: { id: Number(opponentTeam?.id) || undefined, name: opponent, logoUrl: opponentTeam?.logoUrl ?? opponentTeam?.logo ?? null },
       venue: home ? "home" : "away", goalsFor, goalsAgainst,
       result: goalsFor > goalsAgainst ? "W" : goalsFor < goalsAgainst ? "L" : "D",
     });

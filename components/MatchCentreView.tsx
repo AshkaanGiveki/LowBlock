@@ -7,7 +7,7 @@ import { Bell, ChevronLeft, Play, Radio, Shield } from "lucide-react";
 import { TeamCrest } from "./TeamCrest";
 import { PitchLineup } from "./PitchLineup";
 import { MatchReplay } from "./MatchReplay";
-import { date, Empty, RivalryForm, CompactEditorialIncidents, HeadToHead, MatchStats, name, num, MatchStandings, type Context } from "./MatchDetailPanels";
+import { date, Empty, RivalryFormV2, CompactEditorialIncidents, HeadToHead, MatchStats, name, num, MatchStandings, type Context } from "./MatchDetailPanels";
 import { getLeague } from "@/lib/football/leagues";
 import { liveMatchMinute, matchPhase } from "@/lib/football/intelligence/presentation";
 import type { MatchIntel, Section } from "./MatchIntelligence";
@@ -104,7 +104,7 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
       content = <HeadToHead duel={provider?.duel} meetings={meetings} ctx={ctx} />;
       break;
     case "form":
-      content = <RivalryForm form={form} ctx={ctx} />;
+      content = <RivalryFormV2 form={form} ctx={ctx} />;
       break;
     case "standings":
       content = <MatchStandings rows={standings} updatedAt={info?.historical?.standingsUpdatedAt} standingType={info?.historical?.standingType} ctx={ctx} />;
