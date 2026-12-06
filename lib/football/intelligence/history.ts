@@ -17,6 +17,7 @@ type Fixture = {
 export type FormFixture = {
   fixtureId: string;
   date: string;
+  leagueCode?: string;
   opponent: string;
   venue: "home" | "away";
   goalsFor: number;
@@ -49,6 +50,7 @@ export function summarizeTeamForm(rows: Fixture[], teamId: number): FormFixture[
     return {
       fixtureId: String(row.providerMatchId),
       date: new Date(row.kickoffAt).toISOString(),
+      leagueCode: row.leagueCode,
       opponent: home ? row.awayTeam.name : row.homeTeam.name,
       venue: home ? "home" as const : "away" as const,
       goalsFor, goalsAgainst,

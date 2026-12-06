@@ -7,6 +7,7 @@ import { formatNumber } from "@/lib/text";
 import { teamName } from "@/lib/football/team-names";
 import { comparisonShares } from "@/lib/football/intelligence/presentation";
 import { matchStatLabel } from "@/lib/football/intelligence/stat-labels";
+import { getLeague } from "@/lib/football/leagues";
 import type { LiveIncident, LiveStatGroup, LiveStatItem } from "@/lib/football/sportsapi/matchMonitor";
 import type { MatchIntel } from "./MatchIntelligence";
 
@@ -208,7 +209,7 @@ export function FixturesForm({form, ctx}: {form?: History["form"]; ctx: Context}
             {fixtures.map((fixture,i) => <li key={fixture.fixtureId ?? i} className="flex min-w-0 items-center gap-2 px-3 py-2.5 sm:px-4">
               <div className="min-w-0 flex-1">
                 <bdi className="text-xs font-bold">{fixture.opponent}</bdi>
-                <p className="text-[10px] text-white/55">{date(fixture.date,language)} · {fixture.venue === "home" ? t("میزبان","Home") : t("مهمان","Away")}</p>
+                <p className="text-[10px] text-white/55">{fixture.leagueCode && <>{language === "fa" ? getLeague(fixture.leagueCode)?.faName : getLeague(fixture.leagueCode)?.enName} · </>}{date(fixture.date,language)} · {fixture.venue === "home" ? t("میزبان","Home") : t("مهمان","Away")}</p>
               </div>
               <bdi dir="ltr" className="text-xs font-bold tabular-nums">{num(fixture.goalsFor,language)} – {num(fixture.goalsAgainst,language)}</bdi>
               <FormResult t={t} result={fixture.result} />
