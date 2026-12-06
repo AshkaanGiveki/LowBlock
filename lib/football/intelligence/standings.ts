@@ -157,7 +157,10 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
     // cannot permanently suppress standings for the rest of the day.
     const previous = await runs.findOne({ _id: dailyKey }, { projection: { status: 1, finishedAt: 1 } });
     if (previous?.status === "OK") continue;
-    if (previous?.finishedAt && now.getTime() - new Date(previous.finishedAt).getTime() < 6 * 60 * 60_000) continue;
+    // Retry an unverified table on the next operational cycle after a short
+    // cooldown; a six-hour lockout hid FR1/IT1 after a transient key/provider
+    // failure and delayed newly added cup competitions.
+    if (previous?.finishedAt && now.getTime() - new Date(previous.finishedAt).getTime() < 30 * 60_000) continue;
     const reservation = await runs.updateOne(
       { _id: dailyKey, $or: [{ status: { $exists: false } }, { status: { $in: ["UNVERIFIED", "FAILED", "RESERVED"] } }] },
       { $set: { createdAt: previous?.createdAt ?? now, leagueCode, day: today, status: "RESERVED", startedAt: now } },
