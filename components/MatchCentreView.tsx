@@ -7,7 +7,7 @@ import { Bell, ChevronLeft, Play, Radio, Shield } from "lucide-react";
 import { TeamCrest } from "./TeamCrest";
 import { PitchLineup } from "./PitchLineup";
 import { MatchReplay } from "./MatchReplay";
-import { date, Empty, RivalryForm, PremiumIncidents, HeadToHead, MatchStats, name, num, MatchStandings, type Context } from "./MatchDetailPanels";
+import { date, Empty, RivalryForm, MinimalIncidents, HeadToHead, MatchStats, name, num, MatchStandings, type Context } from "./MatchDetailPanels";
 import { getLeague } from "@/lib/football/leagues";
 import { liveMatchMinute, matchPhase } from "@/lib/football/intelligence/presentation";
 import type { MatchIntel, Section } from "./MatchIntelligence";
@@ -89,7 +89,7 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
       content = <MatchStats groups={live?.stats ?? []} ctx={ctx} />;
       break;
     case "timeline":
-      content = <PremiumIncidents events={events} ctx={ctx} />;
+      content = <MinimalIncidents events={events} ctx={ctx} />;
       break;
     case "lineups":
       content = <PitchLineup lineups={live?.lineups} match={match ?? {}} language={language} t={t} incidents={events} />;

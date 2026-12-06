@@ -208,6 +208,24 @@ export function PremiumIncidents({events, ctx}: {events: LiveIncident[]; ctx: Co
   </section>;
 }
 
+/** Minimal center-line timeline inspired by elite live-score products. */
+export function MinimalIncidents({events, ctx}: {events: LiveIncident[]; ctx: Context}) {
+  const [filter, setFilter] = useState<"all" | "goal" | "card" | "substitution">("all");
+  const {t, language} = ctx;
+  if (!events.length) return <Empty icon={Clock3} title={t("هنوز رویدادی ثبت نشده است", "No events recorded yet")} />;
+  const filters = [{id:"all",label:t("همه","All")},{id:"goal",label:t("گل","Goals")},{id:"card",label:t("کارت","Cards")},{id:"substitution",label:t("تعویض","Subs")}] as const;
+  const shown = events.filter(event => filter === "all" || event.type === filter).sort((a,b) => (a.time ?? 0) - (b.time ?? 0) || (a.addedTime ?? 0) - (b.addedTime ?? 0));
+  const tone = (event: LiveIncident) => event.type === "goal" ? "text-emerald-300" : event.type === "card" ? (event.cardType === "red" ? "text-rose-300" : "text-amber-300") : event.type === "substitution" ? "text-sky-300" : event.type === "var" ? "text-violet-300" : "text-white/60";
+  const card = (event: LiveIncident) => event.type === "goal" ? "bg-emerald-300" : event.type === "card" ? (event.cardType === "red" ? "bg-rose-400" : "bg-amber-300") : event.type === "substitution" ? "bg-sky-300" : "bg-white/35";
+  return <section className="w-full overflow-hidden rounded-[1.25rem] border border-white/[.1] bg-[#0d171c]">
+    <header className="border-b border-white/[.1] px-4 pb-3 pt-4 sm:px-6"><div className="flex items-center justify-between"><div><p className="text-[10px] font-black uppercase tracking-[.2em] text-emerald-300">{t("گزارش زنده", "LIVE FEED")}</p><h3 className="mt-1 text-base font-black">{t("رویدادهای مسابقه", "Match incidents")}</h3></div><Clock3 size={18} className="text-white/45" /></div><div className="mt-3 flex gap-1 overflow-x-auto">{filters.map(item => <button key={item.id} type="button" onClick={() => setFilter(item.id)} className={`shrink-0 rounded-full px-3 py-1 text-[10px] font-bold ${filter === item.id ? "bg-emerald-300 text-[#071b13]" : "bg-white/[.06] text-white/55"}`}>{item.label} <span className="opacity-60">{num(item.id === "all" ? events.length : events.filter(event => event.type === item.id).length,language)}</span></button>)}</div></header>
+    <div className="relative px-3 py-4 sm:px-10 sm:py-6"><div className="pointer-events-none absolute bottom-4 start-1/2 top-4 w-px -translate-x-1/2 bg-gradient-to-b from-transparent via-white/15 to-transparent" />
+      <ol className="relative space-y-2">{shown.map((event,index) => { const {icon: Icon} = eventStyle(event); const home = event.isHome !== false; const team = event.isHome === true ? ctx.home : event.isHome === false ? ctx.away : null; const title = incidentTitle(event,t); const minute = incidentMinute(event,language,t); const content = event.type === "substitution" ? <div className="space-y-0.5"><p className="text-xs font-semibold text-emerald-300"><ArrowUp size={12} className="me-1 inline" />{event.playerInName || t("ورود بازیکن", "Player on")}</p><p className="text-xs font-semibold text-rose-300"><ArrowDown size={12} className="me-1 inline" />{event.playerOutName || t("خروج بازیکن", "Player off")}</p></div> : <><p className="text-xs font-bold sm:text-sm"><bdi>{event.playerName || title}</bdi></p>{event.playerName && <p className="mt-0.5 text-[10px] text-white/45">{title}{team ? ` · ${name(team,language)}` : ""}</p>}</>;
+          return <li key={event.id ?? index} className="grid min-h-12 grid-cols-[minmax(0,1fr)_2.25rem_2.25rem_minmax(0,1fr)] items-center gap-1.5 sm:gap-3"><div className={home ? "col-start-1 row-start-1 text-end" : "col-start-4 row-start-1 text-start"}>{content}{event.assistName && <p className="mt-1 text-[10px] text-white/45">{t("پاس گل", "Assist")} · {event.assistName}</p>}</div><div className={(home ? "col-start-2" : "col-start-3") + " row-start-1 z-[1] flex justify-center"}><span className={`grid size-8 place-items-center rounded-full border-4 border-[#0d171c] ${card(event)} ${tone(event)}`}><Icon size={14} className="text-[#071217]" /></span></div><div className={(home ? "col-start-1 justify-self-start" : "col-start-4 justify-self-end") + " row-start-1 z-[1] rounded-full border border-white/[.08] bg-[#172329] px-2 py-1 text-[10px] font-black tabular-nums text-white/75"}>{minute}</div></li>;})}</ol>
+    </div>
+  </section>;
+}
+
 type History = NonNullable<NonNullable<MatchIntel["historical"]>["providerHistory"]>;
 
 function FormResult({result, t}: {result?: string; t: Translate}) {
