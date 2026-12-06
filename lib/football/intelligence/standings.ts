@@ -82,10 +82,24 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
       kickoffAt: { $gte: dayStart, $lt: dayEnd },
     },
     { projection: { leagueCode: 1, seasonStartYear: 1 } },
-  ).limit(100).toArray();
+  ).sort({ kickoffAt: 1 }).limit(500).toArray();
   const eligible = new Set(COMPETITION_MAPPINGS.map((entry) => entry.code));
   const byLeague = new Map<string, number>();
-  for (const match of upcoming) {
+  const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const tomorrowStart = new Date(todayStart.getTime() + 86_400_000);
+  const yesterdayStart = new Date(todayStart.getTime() - 86_400_000);
+  // Process competitions with fixtures today first. The provider returns a
+  // large ranked tournament slate; an arbitrary Mongo limit previously meant
+  // FR1/IT1 and domestic cups could be skipped before they were considered.
+  const prioritized = upcoming.sort((a, b) => {
+    const dayPriority = (value: any) => {
+      const time = new Date(value?.kickoffAt ?? 0).getTime();
+      return time >= todayStart.getTime() && time < tomorrowStart.getTime() ? 0
+        : time >= yesterdayStart.getTime() && time < todayStart.getTime() ? 1 : 2;
+    };
+    return dayPriority(a) - dayPriority(b) || new Date(a.kickoffAt).getTime() - new Date(b.kickoffAt).getTime();
+  });
+  for (const match of prioritized) {
     if (!eligible.has(match.leagueCode)) continue;
     const kickoff = match.kickoffAt ? new Date(match.kickoffAt) : null;
     const kickoffYear = kickoff && Number.isFinite(kickoff.getTime()) ? kickoff.getUTCFullYear() : null;
