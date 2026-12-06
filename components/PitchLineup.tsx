@@ -240,14 +240,14 @@ function IncidentIcon({ kind, direction }: { kind: IncidentKind; direction?: "in
   const color = kind === "goal" ? "#b7ff4d" : kind === "assist" ? "#7dd3fc" : kind === "card" ? "#fbbf24" : kind === "own_goal" ? "#fcd34d" : kind === "penalty_miss" ? "#fda4af" : kind === "substitution" ? direction === "out" ? "#fb7185" : "#6ee7b7" : kind === "var" ? "#93c5fd" : "#d1d5db";
   const label = kind.replace("_", " ");
   return (
-    <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label={label}>
+    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke={color} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label={label}>
       <title>{label}</title>
-      {kind === "goal" && <path d="M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19Zm0 4.4 3.1 2.2-1.2 3.7h-3.8L8.9 9.1 12 6.9Zm-5.8 3.3 2.1-.1 1.2 3.8-1.3 1.5-2.4-1.8a7.3 7.3 0 0 1 .4-3.4Zm2.1 7.5 1.3-1.6h4.8l1.3 1.6a7.5 7.5 0 0 1-7.4 0Zm7.7-2.3-1.3-1.5 1.2-3.8 2.1.1a7.3 7.3 0 0 1 .4 3.4l-2.4 1.8Z" />}
-      {kind === "assist" && <><path d="M5.2 14.4 8.7 12l-.4-5.5c-.1-.9.5-1.6 1.3-1.6 1.3 1.5 2.4 3.2 3.2 5l2.4 2.1 3.2 1.2c.9.3 1.5 1.1 1.3 2-.2.8-.9 1.3-1.8 1.3H6.2c-1.1 0-1.8-.6-1.8-1.4 0-.3.3-.6.8-.7Z" /><path d="m10 6.2 2.2 1M9.1 8.3l2.3 1M15.2 13.1l1.4-1.2M7.4 17.7v1.2M11.3 17.7v1.2M15.2 17.7v1.2" /></>}
+      {kind === "goal" && <path fill={color} stroke="none" d="M12 22C6.475 22 2 17.525 2 11.975C2 6.475 6.475 2 12 2C17.525 2 22 6.475 22 11.975C22 17.525 17.525 22 12 22ZM9.625 18.375L12 16.725L14.375 18.375C15.5 17.95 16.5 17.225 17.275 16.25L16.375 13.45L18.775 11.675C18.7 10.4 18.325 9.275 17.65 8.25H14.775L13.825 5.425C13.225 5.25 12.625 5.175 12 5.175C11.375 5.175 10.775 5.25 10.175 5.425L9.225 8.25H6.35C5.675 9.275 5.3 10.4 5.225 11.675L7.625 13.45L6.725 16.25C7.5 17.225 8.5 17.95 9.625 18.375ZM12 15.35L8.85 13.075L10.025 9.35H13.975L15.15 13.075L12 15.35Z" />}
+      {kind === "assist" && <path fill="none" stroke={color} strokeWidth="1.5" d="M12.61 8.94l2.11 1.54q.61.44.38 1.15l-.81 2.49q-.23.71-.98.71h-2.62q-.75 0-.98-.71l-.81-2.49q-.23-.71.38-1.15l2.11-1.54q.61-.44 1.22 0M12 6.75V4.5m4.99 5.88l2.14-.7m-4.04 6.57l1.32 1.82m-7.5-1.82l-1.32 1.82m-.58-7.69l-2.14-.7" />}
       {kind === "card" && <rect x="7" y="4" width="10" height="16" rx="1" />}
       {kind === "own_goal" && <><path d="M5 6h14M7 6v12h10V6M9 18l3-4 3 4" /><path d="M12 3v7M9.5 7.5 12 10l2.5-2.5" /></>}
       {kind === "penalty_miss" && <><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /><path d="m7 7 10 10M17 7 7 17" /></>}
-      {kind === "substitution" && <>{direction === "out" ? <><path d="M7 10h14l-4-4" /><path d="M17 14H3l4 4" /></> : <><path d="M3 10h14l-4-4" /><path d="M7 14h14l-4 4" /></>}</>}
+      {kind === "substitution" && <><path d="M4.5 16.5 7.5 19.5 10.5 16.5M7.5 19.5V4.5M19.5 7.5 16.5 4.5 13.5 7.5M16.5 4.5V19.5" /></>}
       {kind === "var" && <><rect x="4" y="5" width="16" height="13" rx="2" /><path d="M8 21h8M12 18v3M8 9h8M8 12h5" /></>}
       {kind === "injury" && <><path d="M7 5h10v14H7z" /><path d="M10 9h4M12 7v4M9 15h6" /></>}
       {kind === "other" && <><path d="m12 3 8 9-8 9-8-9z" /><circle cx="12" cy="12" r="1" /></>}
