@@ -305,8 +305,10 @@ function PitchPlayer({ player, incidents, goalkeeper, language }: { player: Play
             <PlayerPortrait id={player.id} name={player.shortName || player.name} variant="pitch" />
             <span className={styles.accentGlow} aria-hidden="true" />
           </div>
-          {number != null && number !== "" && <bdi className={styles.number} aria-label={`${player.name} ${number}`}>{number}</bdi>}
-          <AdaptivePlayerName name={player.shortName || player.name} />
+          <div className={styles.meta}>
+            {number != null && number !== "" && <bdi className={styles.number} aria-label={`${player.name} ${number}`}>{number}</bdi>}
+            <AdaptivePlayerName name={player.shortName || player.name} />
+          </div>
         </div>
       </div>
       {badges.length > 0 && <span className={styles.badges}>{badges.map(kind => (

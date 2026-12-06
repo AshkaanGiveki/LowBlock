@@ -143,21 +143,26 @@
   position: relative;
   width: 100%;
   padding: 0;
-  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--player-card-accent), #dbeafe 28%);
+  border-radius: 16px;
+  background: #071019;
+  overflow: visible;
   filter: drop-shadow(0 5px 5px #000b);
 }
 
 .frame {
   position: relative;
-  overflow: visible;
-  background: transparent;
+  overflow: hidden;
+  border-radius: 15px;
+  background: linear-gradient(180deg, #10212a 0%, #09131a 72%);
 }
 
 .picture {
   position: relative;
   isolation: isolate;
   overflow: visible;
-  width: 100%;
+  width: 86%;
+  margin: 5% auto 3%;
   aspect-ratio: 1;
   border: 2px solid color-mix(in srgb, var(--player-card-accent), #f4f7f3 28%);
   border-radius: 50%;
@@ -213,40 +218,48 @@
 }
 
 .number {
-  position: absolute;
-  z-index: 6;
-  top: 84%;
-  left: -5%;
-  transform: translateY(-50%);
+  position: relative;
+  z-index: 1;
   display: grid;
-  width: 31%;
-  aspect-ratio: 1;
+  min-width: 24%;
+  padding: 0 3px;
   place-items: center;
   overflow: hidden;
-  border: 1.5px solid color-mix(in srgb, var(--player-card-accent), #fff 22%);
-  border-radius: 50%;
-  background: #071018f5;
-  color: color-mix(in srgb, var(--player-card-accent), #fff 25%);
+  border: 0;
+  border-inline-end: 1px solid color-mix(in srgb, var(--kit-secondary), #fff 35%);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--kit-color), #071018 32%);
+  color: #fff;
   font-size: clamp(.52rem, 2.9cqi, 1rem);
   font-weight: 800;
   line-height: 1;
   text-align: center;
-  text-shadow: 0 1px 3px #000;
+  text-shadow: 0 1px 3px #0008;
+}
+
+.meta {
+  display: flex;
+  width: 100%;
+  min-height: clamp(15px, 4.7cqi, 20px);
+  align-items: stretch;
+  overflow: hidden;
+  border-top: 1px solid #ffffff1c;
+  background: #101b23;
 }
 
 .playerName {
   position: relative;
   z-index: 4;
-  width: 88%;
-  margin: -16% auto 0;
+  min-width: 0;
+  flex: 1;
   display: grid;
   place-items: center;
-  height: clamp(15px, 4.7cqi, 20px);
+  height: auto;
   overflow: hidden;
   padding: 0 4px;
-  border: 1px solid color-mix(in srgb, var(--player-card-accent), #cbd5e1 35%);
-  border-radius: 999px;
-  background: linear-gradient(180deg, #17242c, #071019 76%);
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(180deg, #17242c, #0b151c 76%);
   color: #fff;
   font-size: var(--player-name-size, clamp(7px, 2.8cqi, 10.5px));
   font-weight: 700;

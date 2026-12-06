@@ -492,11 +492,17 @@ export function MatchStandings({rows,updatedAt,standingType,ctx}: {rows: any[]; 
       </div>
     </div>
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t("جدول قابل پیمایش", "Scrollable standings table")}>
-      <table className="w-full min-w-[50rem] border-collapse text-start text-[11px]">
+      <table className="w-full min-w-[38rem] table-fixed border-collapse text-start text-[11px]">
         <caption className="sr-only">{formLabel}</caption>
+        <colgroup>
+          <col className="w-8" />
+          <col className="w-28" />
+          {columns.map(([key]) => <col key={key} className="w-10" />)}
+          <col className="w-16" />
+        </colgroup>
         <thead className="bg-[#142229] text-white/60"><tr>
-          <th scope="col" className="w-9 px-2 py-2 text-center">#</th>
-          <th scope="col" className="sticky start-10 z-10 min-w-44 bg-[#142229] px-2 py-3 text-start">{t("تیم", "Club")}</th>
+          <th scope="col" className="px-2 py-2 text-center">#</th>
+          <th scope="col" className="px-2 py-2 text-start">{t("تیم", "Club")}</th>
           {columns.map(([key,label,short]) => <th scope="col" key={key} title={label} aria-label={label} className="whitespace-nowrap px-2 py-2 text-center">{short}</th>)}
           <th scope="col" title={formLabel} aria-label={formLabel} className="whitespace-nowrap px-3 py-3 text-center">{t("فرم", "Form")}</th>
         </tr></thead>
@@ -505,7 +511,7 @@ export function MatchStandings({rows,updatedAt,standingType,ctx}: {rows: any[]; 
           const form = Array.isArray(row.form) ? row.form.slice(-5) : [];
           return <tr key={row.team?.id ?? i} className={active ? "bg-emerald-300/[.10]" : "odd:bg-white/[.025]"}>
             <td className={(active ? "bg-[#16372b] " : "") + "px-2 py-1.5 text-center font-bold tabular-nums text-white/80"}>{num(row.rank,language)}</td>
-            <th scope="row" className={(active ? "text-emerald-200 " : "") + "min-w-40 px-2 py-1.5 text-start font-semibold"}><span className="flex items-center gap-2"><TeamCrest name={name(row.team ?? {},language)} logo={row.team?.logoUrl || row.team?.logo || (row.team?.id ? `/api/team-logo/${row.team.id}` : null)} className="!size-6 rounded-md object-contain" /><bdi className="truncate">{name(row.team ?? {},language)}</bdi></span></th>
+            <th scope="row" className={(active ? "text-emerald-200 " : "") + "max-w-28 truncate px-2 py-1.5 text-start font-semibold"}><span className="flex min-w-0 items-center gap-1.5"><TeamCrest name={name(row.team ?? {},language)} logo={row.team?.logoUrl || row.team?.logo || (row.team?.id ? `/api/team-logo/${row.team.id}` : null)} className="!size-5 shrink-0 rounded-md object-contain" /><bdi className="min-w-0 truncate">{name(row.team ?? {},language)}</bdi></span></th>
             {columns.map(([key]) => <td key={key} className={"px-2 py-1.5 text-center tabular-nums " + (key === "points" ? "font-black text-emerald-200" : "text-white/75")}>{num(row[key],language)}</td>)}
             <td className="px-2 py-1.5"><div className="flex justify-center gap-1" aria-label={formLabel}>{[0,1,2,3,4].map(index => { const result = String(form[index] ?? "").toUpperCase(); const colour = result === "W" ? "bg-emerald-400" : result === "D" ? "bg-amber-300" : result === "L" ? "bg-rose-400" : "bg-white/15"; return <span key={index} title={result || "—"} className={`size-2 rounded-full ${colour}`} />; })}</div></td>
           </tr>;
