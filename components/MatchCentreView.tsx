@@ -48,6 +48,15 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
   const ctx: Context = { language, t, home: match?.homeTeam ?? {}, away: match?.awayTeam ?? {} };
   const live = info?.live;
   const provider = info?.historical?.providerHistory;
+  // Provider history is preferred when available, but the persisted LowBlock
+  // archive already contains the same team's last five finished fixtures
+  // across every competition. Merge per side so one missing provider side
+  // never makes the Form tab look empty.
+  const localForm = info?.historical?.local?.form;
+  const form = {
+    home: provider?.form?.home ?? { fixtures: localForm?.home ?? [], results: (localForm?.home ?? []).map((fixture: any) => fixture.result), position: null },
+    away: provider?.form?.away ?? { fixtures: localForm?.away ?? [], results: (localForm?.away ?? []).map((fixture: any) => fixture.result), position: null },
+  };
   const status = String(live?.score?.status || match?.status || "SCHEDULED").toUpperCase();
   const phase = matchPhase(status);
   const age = live?.updatedAt ? Date.now() - new Date(live.updatedAt).getTime() : null;
@@ -95,7 +104,7 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
       content = <HeadToHead duel={provider?.duel} meetings={meetings} ctx={ctx} />;
       break;
     case "form":
-      content = <FixturesForm form={provider?.form} ctx={ctx} />;
+      content = <FixturesForm form={form} ctx={ctx} />;
       break;
     case "standings":
       content = <Standings rows={standings} updatedAt={info?.historical?.standingsUpdatedAt} standingType={info?.historical?.standingType} ctx={ctx} />;

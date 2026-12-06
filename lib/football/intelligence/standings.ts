@@ -137,14 +137,19 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
     }
     const seasonStart = Number(String(season?.year ?? "").split("/")[0]);
     if (!season?.id || (seasonStart !== seasonYear && seasonStart !== seasonYear % 100)) continue;
-    const dailyKey = today + ":v2:" + leagueCode;
-    // One attempt per league/day even if the provider times out.
+    const dailyKey = today + ":" + leagueCode;
+    // A successful table is final for this provider day. Failed/unverified
+    // attempts may retry after a cooldown so a transient provider response
+    // cannot permanently suppress standings for the rest of the day.
+    const previous = await runs.findOne({ _id: dailyKey }, { projection: { status: 1, finishedAt: 1 } });
+    if (previous?.status === "OK") continue;
+    if (previous?.finishedAt && now.getTime() - new Date(previous.finishedAt).getTime() < 6 * 60 * 60_000) continue;
     const reservation = await runs.updateOne(
-      { _id: dailyKey },
-      { $setOnInsert: { createdAt: now, leagueCode, day: today, status: "RESERVED" } },
-      { upsert: true },
+      { _id: dailyKey, $or: [{ status: { $exists: false } }, { status: { $in: ["UNVERIFIED", "FAILED", "RESERVED"] } }] },
+      { $set: { createdAt: previous?.createdAt ?? now, leagueCode, day: today, status: "RESERVED", startedAt: now } },
+      { upsert: !previous },
     );
-    if (!reservation.upsertedCount) continue;
+    if (!reservation.upsertedCount && !reservation.modifiedCount) continue;
     requests++;
     const response = await fetchSportsApi<any>(
       "/api/tournament/" + mapping.sportsApiUniqueTournamentId + "/season/" + season.id + "/standings",

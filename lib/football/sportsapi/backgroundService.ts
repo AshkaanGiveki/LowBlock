@@ -8,7 +8,10 @@ let refreshTimer: NodeJS.Timeout | null = null;
 let syncInFlight: Promise<void> | null = null;
 const managedChannels = new Set<string>();
 const finalReplayAt=new Map<string,number>();
-const MAX_TRACKED_MATCHES = 64;
+// Keep every currently live fixture ahead of the upcoming lineup watchlist.
+// The old 64-row query was applied before prioritisation, so a busy day could
+// evict live matches simply because many earlier kickoff rows existed.
+const MAX_TRACKED_MATCHES = 96;
 // Lineups are usually published about an hour before kickoff. Keep a wider
 // lineup watchlist within that focused window without subscribing to the
 // entire day's fixture slate.
@@ -46,7 +49,7 @@ async function performActiveMatchSubscriptionSync(): Promise<void> {
       })
       .project({ providerMatchId: 1, status: 1, kickoffAt: 1 })
       .sort({ kickoffAt: 1 })
-      .limit(MAX_LINEUP_TRACKED_MATCHES)
+      .limit(500)
       .toArray();
     // Prefer genuinely active fixtures and just-started matches over distant kickoff or stale LIVE rows.
     const priority=(m:any)=>{const delta=new Date(m.kickoffAt).getTime()-now;return delta<=0&&delta>=-150*60000?0:delta>0?1:2};

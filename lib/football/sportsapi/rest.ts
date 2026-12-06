@@ -286,6 +286,7 @@ const dailyFixturesCache = new Map<
   string,
   { data: SportsApiRestResponse<any>; expiresAt: number }
 >();
+const MAX_DAILY_SCHEDULE_PAGES = 2;
 
 /**
  * Fetches one calendar day's fixtures through the provider REST API.
@@ -336,8 +337,7 @@ export async function getSportsApiDailyFixtures(
   // complete daily snapshot. Fetch every advertised page before caching.
   try {
     let totalPages = 1;
-    for (let page = 1; page <= totalPages; page += 1) {
-      if (page > 20) throw new Error("SportsAPI schedule exceeded the 20-page safety limit");
+    for (let page = 1; page <= Math.min(totalPages, MAX_DAILY_SCHEDULE_PAGES); page += 1) {
       const params: Record<string, string> = page === 1 ? {} : { page: String(page) };
       console.info(JSON.stringify({ type: "lowblock.sportsapi.daily_request_started", date: dateString, page }));
       const res = await fetchSportsApi<any>(`/schedule/${dateString}`, params);
@@ -364,11 +364,16 @@ export async function getSportsApiDailyFixtures(
       console.info(JSON.stringify({ type: "lowblock.sportsapi.daily_page_finished", date: dateString, page, totalPages, providerEvents: events.length, uniqueEvents: eventsMap.size }));
     }
     if (result.success !== false)
-      console.info(JSON.stringify({ type: "lowblock.sportsapi.daily_request_finished", date: dateString, ok: true, totalPages, providerEvents: eventsMap.size }));
+      console.info(JSON.stringify({ type: "lowblock.sportsapi.daily_request_finished", date: dateString, ok: true, fetchedPages: Math.min(totalPages, MAX_DAILY_SCHEDULE_PAGES), totalPages, partialPagination: totalPages > MAX_DAILY_SCHEDULE_PAGES, providerEvents: eventsMap.size }));
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.warn(`[SportsAPI] /schedule/${dateString} failed:`, message);
-    result = { success: false, events: [], error: { code: 500, message } };
+    // Keep a usable first page when the optional second page is unavailable
+    // (for example after the shared daily quota is exhausted). A transient
+    // page-2 failure must not erase the complete page-1 snapshot.
+    result = eventsMap.size > 0
+      ? { success: true, events: Array.from(eventsMap.values()) }
+      : { success: false, events: [], error: { code: 500, message } };
   }
 
   if (result.success !== false)
