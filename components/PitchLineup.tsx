@@ -202,12 +202,18 @@ function SquadList({ players, incidents = [], compact = false }: { players: Play
               ))}
             </span>
           </span>
-          <bdi className={compact ? styles.squadName : undefined} title={player.name}>{compact ? player.shortName || player.name : player.name}</bdi>
+          <bdi className={compact ? styles.squadName : undefined} title={player.name}>{compact ? compactPlayerName(player.shortName || player.name) : player.name}</bdi>
           {!compact && player.position && <span className={styles.position}>{player.position}</span>}
         </li>
       ))}
     </ul>
   );
+}
+
+function compactPlayerName(value: string) {
+  const name = value.trim();
+  const lastPeriod = name.lastIndexOf(".");
+  return lastPeriod >= 0 ? name.slice(lastPeriod + 1).trim() || name : name;
 }
 
 type IncidentKind = "goal" | "assist" | "card" | "own_goal" | "penalty_miss" | "substitution" | "var" | "injury" | "other";
