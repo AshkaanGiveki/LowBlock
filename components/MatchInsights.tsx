@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { History, Shield, Users, X, Info } from "lucide-react";
+import { History, Shield, Users, X, Info, BarChart3, ListOrdered, Activity, Swords } from "lucide-react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { formatNumber } from "@/lib/text";
 import { teamName } from "@/lib/football/team-names";
 import { PitchLineup } from "./PitchLineup";
 import { TeamCrest } from "./TeamCrest";
 import { LocalShortDate } from "@/components/LocalDateTime";
+import { MatchStandings, RivalryForm, HeadToHead, type Context } from "./MatchDetailPanels";
 
 type H2HMeeting = {
   fixtureId: string;
@@ -47,6 +48,8 @@ export function MatchInsightsPanel({ matchId, initialMatch }: { matchId: string;
   const [lineups, setLineups] = useState<LineupsData | null>(null);
   const [matchData, setMatchData] = useState<any>(null);
   const [h2hData, setH2hData] = useState<H2HMeeting[]>([]);
+  const [intelligence, setIntelligence] = useState<any>(null);
+  const [activeTab, setActiveTab] = useState<"lineups" | "standings" | "form" | "h2h">("lineups");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -59,8 +62,11 @@ export function MatchInsightsPanel({ matchId, initialMatch }: { matchId: string;
       fetch(`/api/matches/${encodeURIComponent(matchId)}/insights`)
         .then((res) => (res.ok ? res.json() : null))
         .catch(() => null),
+      fetch(`/api/matches/${encodeURIComponent(matchId)}/intelligence${initialMatch?.provider ? "?provider="+encodeURIComponent(initialMatch.provider) : ""}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
     ])
-      .then(([analytics, insights]) => {
+      .then(([analytics, insights, intel]) => {
         if (!mounted) return;
         if (analytics) {
           const data=analytics.match;
@@ -70,6 +76,7 @@ export function MatchInsightsPanel({ matchId, initialMatch }: { matchId: string;
         if (insights && Array.isArray(insights.h2h)) {
           setH2hData(insights.h2h);
         }
+        if (intel) setIntelligence(intel);
       })
       .finally(() => {
         if (mounted) setLoading(false);
@@ -88,6 +95,20 @@ export function MatchInsightsPanel({ matchId, initialMatch }: { matchId: string;
     lineups &&
       (lineups.home?.players?.length > 0 || lineups.away?.players?.length > 0),
   );
+  const context: Context = { language, t, home: matchData?.homeTeam ?? initialMatch?.homeTeam ?? {}, away: matchData?.awayTeam ?? initialMatch?.awayTeam ?? {} };
+  const tabs = [
+    { id: "lineups", label: t("ترکیب", "Lineups"), icon: Users },
+    { id: "standings", label: t("جدول", "Standings"), icon: ListOrdered },
+    { id: "form", label: t("فرم", "Form"), icon: Activity },
+    { id: "h2h", label: t("تقابل", "H2H"), icon: Swords },
+  ] as const;
+  const localForm = intelligence?.historical?.local?.form;
+  const providerForm = intelligence?.historical?.providerHistory?.form;
+  const form = {
+    home: providerForm?.home ?? { fixtures: localForm?.home ?? [], results: (localForm?.home ?? []).map((item: any) => item.result), position: null },
+    away: providerForm?.away ?? { fixtures: localForm?.away ?? [], results: (localForm?.away ?? []).map((item: any) => item.result), position: null },
+  };
+  const standings = intelligence?.historical?.standingsVerified ? intelligence.historical.standings ?? [] : [];
 
   return (
     <motion.div
@@ -95,8 +116,10 @@ export function MatchInsightsPanel({ matchId, initialMatch }: { matchId: string;
       animate={{ opacity: 1, height: "auto" }}
       className="space-y-4 overflow-hidden"
     >
-      {/* 1. LINEUPS SECTION */}
-      {hasLineups && matchData ? (
+      <nav className="flex gap-1 overflow-x-auto rounded-2xl border border-white/10 bg-[#0b1511] p-1" aria-label={t("اطلاعات مسابقه", "Match information")}>
+        {tabs.map(({id, label, icon: Icon}) => <button key={id} type="button" onClick={() => setActiveTab(id)} className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-[10px] font-black transition sm:text-xs ${activeTab === id ? "bg-brand text-white shadow-lg" : "text-white/55 hover:text-white"}`}><Icon size={14} />{label}</button>)}
+      </nav>
+      {activeTab === "lineups" && hasLineups && matchData ? (
         <PitchLineup
           lineups={lineups!}
           match={matchData}
@@ -104,7 +127,7 @@ export function MatchInsightsPanel({ matchId, initialMatch }: { matchId: string;
           t={t}
           incidents={[]}
         />
-      ) : (
+      ) : activeTab === "lineups" ? (
         <div className="rounded-2xl border border-dashed border-[#1a382d] bg-[#07100c]/60 p-5 text-center">
           <Users className="mx-auto mb-2 text-brand/70" size={24} />
           <h4 className="text-xs font-bold text-white mb-1">
@@ -117,19 +140,9 @@ export function MatchInsightsPanel({ matchId, initialMatch }: { matchId: string;
             )}
           </p>
         </div>
-      )}
-
-      {/* 2. HEAD TO HEAD (IF AVAILABLE) */}
-      {h2hData.length > 0 && matchData && (
-        <H2HCard
-          data={h2hData}
-          homeTeamId={matchData.homeTeam?.id ?? null}
-          awayTeamId={matchData.awayTeam?.id ?? null}
-          language={language}
-          n={n}
-          t={t}
-        />
-      )}
+      ) : activeTab === "standings" ? <MatchStandings rows={standings} updatedAt={intelligence?.historical?.standingsUpdatedAt} standingType={intelligence?.historical?.standingType} ctx={context} />
+        : activeTab === "form" ? <RivalryForm form={form} ctx={context} />
+        : <HeadToHead duel={intelligence?.historical?.providerHistory?.duel} meetings={intelligence?.historical?.local?.h2h ?? h2hData} ctx={context} />}
     </motion.div>
   );
 }
