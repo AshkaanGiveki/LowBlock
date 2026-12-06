@@ -45,7 +45,7 @@ async function performActiveMatchSubscriptionSync(): Promise<void> {
         provider: "sportsapi",
         duplicateOf: { $exists: false }, rawApiResponse: { $exists: true }, $nor: [{ leagueCode: "TR_SC", "rawApiResponse.league.id": 207 }, ...WOMENS_FIXTURE_MONGO_EXCLUSIONS],
         kickoffAt: { $gte: fromTime, $lte: toTime },
-        status: { $in: ["LIVE", "IN_PLAY", "PAUSED", "SUSPENDED", "SCHEDULED"] },
+        status: { $in: ["LIVE", "IN_PLAY", "PAUSED", "HALFTIME", "BREAK", "SUSPENDED", "SCHEDULED"] },
       })
       .project({ providerMatchId: 1, status: 1, kickoffAt: 1 })
       .sort({ kickoffAt: 1 })
@@ -119,7 +119,10 @@ async function performActiveMatchSubscriptionSync(): Promise<void> {
     let scoreReplays = 0;
     for (const match of trackedMatches) {
       if (!socketStatus.connected || scoreReplays >= MAX_SCORE_CHANNEL_REPLAYS_PER_SYNC) break;
-      if (match.status !== "LIVE" && match.status !== "IN_PLAY") continue;
+      // Halftime/break packets are intentionally quiet. Keep replaying the
+      // score channel for those matches so a dropped subscription cannot hide
+      // the entire second half.
+      if (!["LIVE", "IN_PLAY", "PAUSED", "HALFTIME", "BREAK", "SUSPENDED"].includes(String(match.status).toUpperCase())) continue;
       const channel = `match:${match.providerMatchId}`;
       const health = channelHealth.get(channel);
       if (!health || !managedChannels.has(channel)) continue;

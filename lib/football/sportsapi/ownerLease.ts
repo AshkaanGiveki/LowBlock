@@ -52,6 +52,10 @@ export async function checkLiveIngestionOwnership(): Promise<boolean> {
     }
   } catch (error) {
     console.warn("[LowBlock] SportsAPI ingestion ownership cannot be verified:", error);
+    // A single transient Mongo hiccup must not tear down the only live feed
+    // while the last confirmed lease is still valid. Keep the socket alive
+    // until that lease deadline; the next renewal attempt will re-verify it.
+    if (active && Date.now() < localDeadline) return true;
   } finally {
     checking = false;
   }

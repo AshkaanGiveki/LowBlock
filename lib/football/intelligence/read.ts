@@ -57,8 +57,9 @@ export async function readMatchIntelligence(
     // The dedicated worker normally archives this channel. Recover a missing
     // pre-match snapshot over the provider WebSocket so serverless deployments
     // do not show an empty lineup when the worker lease is temporarily absent.
+    const nowMs = Date.now();
     const kickoffAt = new Date(match.kickoffAt).getTime();
-    const lineupWindow = kickoffAt >= Date.now() - 3 * 60 * 60_000 && kickoffAt <= Date.now() + 90 * 60_000;
+    const lineupWindow = kickoffAt >= nowMs - 3 * 60 * 60_000 && kickoffAt <= nowMs + 90 * 60_000;
     const needsLiveRecovery = match.provider === "sportsapi" && kickoffAt <= Date.now() &&
       (!details?.score || (details.score.status === "SCHEDULED" && !details.score.home && !details.score.away) ||
         !details?.stats?.length || !details?.incidents?.length);
@@ -99,6 +100,18 @@ export async function readMatchIntelligence(
     // Provider IDs are not interchangeable. SportsAPI snapshots must never be
     // attached to an API-Football fixture with a coincidentally equal ID.
     const snapshot = match.provider === "sportsapi" && details?.provider === "sportsapi" ? details : null;
+    // A stale archived snapshot must never make an upcoming fixture look like
+    // it has already reached half-time. Keep pre-match lineups available, but
+    // hide score, incidents and stats until the scheduled kickoff has passed.
+    const futureKickoff = Number.isFinite(kickoffAt) && kickoffAt > nowMs + 90_000;
+    const liveSnapshot = futureKickoff && snapshot
+      ? {
+          ...snapshot,
+          score: { home: null, away: null, status: "SCHEDULED", elapsed: null },
+          incidents: [],
+          stats: [],
+        }
+      : snapshot;
     let historical = Array.isArray(insights)
       ? insights.find((item) => item.provider === match.provider) ?? null
       : null;
@@ -128,15 +141,18 @@ export async function readMatchIntelligence(
     const elapsed = matchElapsed(match, canonicalPreferred ? null : cachedScore);
     const score = canonicalPreferred ? { ...cachedScore, home: match.homeGoals ?? null, away: match.awayGoals ?? null, status: match.status, elapsed, penalties: { home: match.homePenaltyGoals ?? null, away: match.awayPenaltyGoals ?? null } } : { ...cachedScore, elapsed, home: cachedScore.home ?? match.homeGoals ?? null, away: cachedScore.away ?? match.awayGoals ?? null };
     const { providerMinute, rawApiResponse, ...publicMatch } = match;
+    const publicMatchPayload = futureKickoff
+      ? { ...publicMatch, status: "SCHEDULED", homeGoals: null, awayGoals: null, elapsed: null }
+      : { ...publicMatch, elapsed };
     delete score.providerMinute;
     delete score.clockPeriod;
     const payload = {
-      match: { ...publicMatch, elapsed },
-      live: snapshot ? {
-        score: score ?? null,
-        incidents: snapshot.incidents ?? [],
-        stats: snapshot.stats ?? [],
-        lineups: snapshot.lineups ?? null,
+      match: publicMatchPayload,
+      live: liveSnapshot ? {
+        score: futureKickoff ? { home: null, away: null, status: "SCHEDULED", elapsed: null } : score ?? null,
+        incidents: liveSnapshot.incidents ?? [],
+        stats: liveSnapshot.stats ?? [],
+        lineups: liveSnapshot.lineups ?? null,
         updatedAt: details?.updatedAt ?? null,
       } : null,
       historical,
@@ -145,13 +161,13 @@ export async function readMatchIntelligence(
           providerHistory?.form?.home?.results?.length || providerHistory?.form?.away?.results?.length
           ? "sportsapi" : local?.form?.home?.length || local?.form?.away?.length ? "lowblock-partial" : "unavailable",
         h2h: providerHistory?.duel ? "sportsapi" : local?.h2h?.length ? "lowblock-partial" : "unavailable",
-        live: snapshot ? "sportsapi-cached" : "unavailable",
+        live: liveSnapshot ? "sportsapi-cached" : "unavailable",
       },
       availability: {
-        live: Boolean(snapshot),
-        incidents: Boolean(snapshot?.incidents?.length),
-        stats: Boolean(snapshot?.stats?.length),
-        lineups: Boolean(snapshot?.lineups?.home?.players?.length || snapshot?.lineups?.away?.players?.length),
+        live: Boolean(liveSnapshot),
+        incidents: Boolean(liveSnapshot?.incidents?.length),
+        stats: Boolean(liveSnapshot?.stats?.length),
+        lineups: Boolean(liveSnapshot?.lineups?.home?.players?.length || liveSnapshot?.lineups?.away?.players?.length),
         h2h: Boolean(providerHistory?.duel || local?.h2h?.length || historical?.h2h?.length),
         form: Boolean(providerHistory?.form?.home?.fixtures?.length || providerHistory?.form?.away?.fixtures?.length ||
           providerHistory?.form?.home?.results?.length || providerHistory?.form?.away?.results?.length ||
