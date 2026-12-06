@@ -202,7 +202,7 @@ function SquadList({ players, incidents = [], compact = false }: { players: Play
               ))}
             </span>
           </span>
-          <bdi>{compact ? player.shortName || player.name : player.name}</bdi>
+          <bdi className={compact ? styles.squadName : undefined} title={player.name}>{compact ? player.shortName || player.name : player.name}</bdi>
           {!compact && player.position && <span className={styles.position}>{player.position}</span>}
         </li>
       ))}
@@ -225,18 +225,23 @@ function getIncidentKind(incident: any): IncidentKind {
   return "other";
 }
 
+/**
+ * Compact event glyphs sourced from Aria Icons (icons.leularia.com):
+ * atlas-icons:football-soccer-ball and tabler:arrows-exchange. They are kept
+ * inline so the lineup never depends on a runtime icon request.
+ */
 function IncidentIcon({ kind, direction }: { kind: IncidentKind; direction?: "in" | "out" }) {
   const color = kind === "goal" ? "#b7ff4d" : kind === "assist" ? "#7dd3fc" : kind === "card" ? "#fbbf24" : kind === "own_goal" ? "#fcd34d" : kind === "penalty_miss" ? "#fda4af" : kind === "substitution" ? direction === "out" ? "#fb7185" : "#6ee7b7" : kind === "var" ? "#93c5fd" : "#d1d5db";
   const label = kind.replace("_", " ");
   return (
     <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke={color} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label={label}>
       <title>{label}</title>
-      {kind === "goal" && <><circle cx="12" cy="12" r="8" /><path d="m12 7 3 2.2-1.1 3.5h-3.8L9 9.2z" /><path d="m12 7-2.8-2M15 9.2l3.2-1M13.9 12.7l2.2 3M10.1 12.7l-2.2 3M12 14.7v3.3" /></>}
+      {kind === "goal" && <path d="M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19Zm0 4.4 3.1 2.2-1.2 3.7h-3.8L8.9 9.1 12 6.9Zm-5.8 3.3 2.1-.1 1.2 3.8-1.3 1.5-2.4-1.8a7.3 7.3 0 0 1 .4-3.4Zm2.1 7.5 1.3-1.6h4.8l1.3 1.6a7.5 7.5 0 0 1-7.4 0Zm7.7-2.3-1.3-1.5 1.2-3.8 2.1.1a7.3 7.3 0 0 1 .4 3.4l-2.4 1.8Z" />}
       {kind === "assist" && <><path d="M5.2 14.4 8.7 12l-.4-5.5c-.1-.9.5-1.6 1.3-1.6 1.3 1.5 2.4 3.2 3.2 5l2.4 2.1 3.2 1.2c.9.3 1.5 1.1 1.3 2-.2.8-.9 1.3-1.8 1.3H6.2c-1.1 0-1.8-.6-1.8-1.4 0-.3.3-.6.8-.7Z" /><path d="m10 6.2 2.2 1M9.1 8.3l2.3 1M15.2 13.1l1.4-1.2M7.4 17.7v1.2M11.3 17.7v1.2M15.2 17.7v1.2" /></>}
       {kind === "card" && <rect x="7" y="4" width="10" height="16" rx="1" />}
       {kind === "own_goal" && <><path d="M5 6h14M7 6v12h10V6M9 18l3-4 3 4" /><path d="M12 3v7M9.5 7.5 12 10l2.5-2.5" /></>}
       {kind === "penalty_miss" && <><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /><path d="m7 7 10 10M17 7 7 17" /></>}
-      {kind === "substitution" && <>{direction === "out" ? <><path d="M5 8h12" /><path d="m14 5 3 3-3 3" /><path d="M19 16H7" /><path d="m10 13-3 3 3 3" /></> : <><path d="M5 16h12" /><path d="m14 13 3 3-3 3" /><path d="M19 8H7" /><path d="m10 5-3 3 3 3" /></>}</>}
+      {kind === "substitution" && <>{direction === "out" ? <><path d="M7 10h14l-4-4" /><path d="M17 14H3l4 4" /></> : <><path d="M3 10h14l-4-4" /><path d="M7 14h14l-4 4" /></>}</>}
       {kind === "var" && <><rect x="4" y="5" width="16" height="13" rx="2" /><path d="M8 21h8M12 18v3M8 9h8M8 12h5" /></>}
       {kind === "injury" && <><path d="M7 5h10v14H7z" /><path d="M10 9h4M12 7v4M9 15h6" /></>}
       {kind === "other" && <><path d="m12 3 8 9-8 9-8-9z" /><circle cx="12" cy="12" r="1" /></>}
