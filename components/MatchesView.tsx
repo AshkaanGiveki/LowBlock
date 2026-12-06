@@ -69,6 +69,7 @@ export function MatchesView({
   const [showAllMatches, setShowAllMatches] = useState(initialShowAllMatches);
   const [tab, setTab] = useState<Tab>(initialTab);
   const loadLock = useRef(false);
+  const loadedPages = useRef(1);
   const loadSentinel = useRef<HTMLDivElement>(null);
   const availableLeagues = useMemo(
     () =>
@@ -143,6 +144,7 @@ export function MatchesView({
         return [...byId.values()];
       });
       setPredictions((current) => ({ ...current, ...page.predictions }));
+      loadedPages.current += 1;
       setNextCursor(page.nextCursor);
       setHasMore(page.hasMore);
     } catch {
@@ -154,25 +156,38 @@ export function MatchesView({
   }, [hasMore, nextCursor]);
   const refreshMatches = useCallback(async () => {
     if (loadLock.current) return;
+    loadLock.current = true;
     try {
-      const response = await fetch("/api/matches?limit=30", {
-        cache: "no-store",
-      });
-      if (!response.ok) return;
-      const page = (await response.json()) as MatchPage;
-      setMatches((current) => {
-        const byId = new Map(
-          current.map((match) => [match.providerMatchId, match]),
-        );
-        for (const match of page.matches)
-          byId.set(match.providerMatchId, match);
-        return [...byId.values()];
-      });
-      setPredictions((current) => ({ ...current, ...page.predictions }));
-      setNextCursor(page.nextCursor);
-      setHasMore(page.hasMore);
+      const matchesById = new Map<string, Match>();
+      const predictionsById: MatchPage["predictions"] = {};
+      let cursor: Cursor = null;
+      let more = false;
+      let pagesFetched = 0;
+      for (let index = 0; index < loadedPages.current; index += 1) {
+        const params = new URLSearchParams({ limit: "30" });
+        if (cursor) params.set("cursor", encodeCursor(cursor));
+        const response = await fetch(`/api/matches?${params.toString()}`, {
+          cache: "no-store",
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!response.ok) return;
+        const page: MatchPage = await response.json();
+        for (const match of page.matches) matchesById.set(match.providerMatchId, match);
+        Object.assign(predictionsById, page.predictions);
+        cursor = page.nextCursor;
+        more = page.hasMore;
+        pagesFetched += 1;
+        if (!more || !cursor) break;
+      }
+      loadedPages.current = pagesFetched;
+      setMatches([...matchesById.values()]);
+      setPredictions((current) => ({ ...current, ...predictionsById }));
+      setNextCursor(cursor);
+      setHasMore(more);
     } catch {
-      /* The next refresh can recover from transient API failures. */
+      /* Keep the last complete list and retry on the next refresh. */
+    } finally {
+      loadLock.current = false;
     }
   }, []);
   useEffect(() => setTab(initialTab), [initialTab]);

@@ -12,7 +12,6 @@ import {
   INTERNATIONAL_LEAGUE_CODES,
   isEligibleInternationalFixture,
   IMPORTANT_NATIONAL_TEAM_NAMES,
-  isFeaturedFixture,
 } from "@/lib/football/leagues";
 import { appMatchesPageBounds } from "./scheduleWindow";
 import { matchElapsed } from "./sportsapi/minute";
@@ -260,11 +259,10 @@ async function getMatchesPageUncached(
   pipeline.push(
     { $sort: { globalPriority: 1, kickoffAt: 1, providerMatchId: 1 } },
     { $limit: pageSize + 1 },
-    { $project: { globalPriority: 0 } },
   );
-  let matches = await db
+  const matches = await db
     .collection<MatchRecord>("matches")
-    .aggregate<MatchRecord>(pipeline)
+    .aggregate<MatchRecord & { globalPriority: 0 | 1 }>(pipeline)
     .toArray();
 
   const hasMore = matches.length > pageSize;
@@ -310,19 +308,13 @@ async function getMatchesPageUncached(
       seasonStartYear: match.seasonStartYear,
     };
   });
-  const last = publicPage.at(-1);
+  const last = page.at(-1);
   return {
     matches: publicPage,
     hasMore,
     nextCursor: last
       ? {
-          globalPriority: (isFeaturedFixture(
-            last.leagueCode,
-            last.homeTeam.name,
-            last.awayTeam.name,
-          )
-            ? 0
-            : 1) as 0 | 1,
+          globalPriority: last.globalPriority,
           kickoffAt: new Date(last.kickoffAt).toISOString(),
           providerMatchId: last.providerMatchId,
         }
