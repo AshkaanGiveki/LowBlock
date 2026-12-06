@@ -16,6 +16,7 @@ export type VerifiedStandingRow = {
   goalsFor: number | null;
   goalsAgainst: number | null;
   goalDifference: number | null;
+  form?: Array<"W" | "D" | "L">;
 };
 
 /**
@@ -56,6 +57,11 @@ export function parseProviderStandings(response: unknown): VerifiedStandingRow[]
       goalsFor: nullable(row.scoresFor ?? row.goalsFor ?? row.goals?.for),
       goalsAgainst: nullable(row.scoresAgainst ?? row.goalsAgainst ?? row.goals?.against),
       goalDifference: nullable(row.scoreDifference ?? row.goalDifference ?? row.goalDiff),
+      form: Array.isArray(row.form)
+        ? row.form.map((value: unknown) => String(value).toUpperCase()).filter((value: string): value is "W" | "D" | "L" => value === "W" || value === "D" || value === "L").slice(-5)
+        : typeof row.form === "string"
+          ? row.form.toUpperCase().split("").filter((value: string): value is "W" | "D" | "L" => value === "W" || value === "D" || value === "L").slice(-5)
+          : undefined,
     });
   }
   if (new Set(normalized.map((row) => row.team.id)).size !== normalized.length ||
@@ -184,10 +190,34 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
       await runs.updateOne({ _id: dailyKey }, { $set: { status: "UNVERIFIED", finishedAt: new Date() } });
       continue;
     }
+    // The standings endpoint does not consistently include recent form. Build
+    // it from LowBlock's already-imported finished fixtures in this same
+    // competition/season; never request another provider endpoint for it.
+    const teamIds = rows.map((row) => row.team.id);
+    const recentFixtures = await db.collection<any>("matches").find({
+      provider: "sportsapi", leagueCode, seasonStartYear: seasonYear,
+      status: { $in: ["FINISHED", "FT", "AET"] }, duplicateOf: { $exists: false },
+      homeGoals: { $ne: null }, awayGoals: { $ne: null },
+      $or: [{ "homeTeam.id": { $in: teamIds } }, { "awayTeam.id": { $in: teamIds } }],
+    }, { projection: { homeTeam: 1, awayTeam: 1, homeGoals: 1, awayGoals: 1, kickoffAt: 1 } }).sort({ kickoffAt: -1 }).limit(1000).toArray();
+    const formByTeam = new Map<number, Array<"W" | "D" | "L">>();
+    for (const fixture of recentFixtures) {
+      const homeId = Number(fixture.homeTeam?.id), awayId = Number(fixture.awayTeam?.id);
+      const homeGoals = Number(fixture.homeGoals), awayGoals = Number(fixture.awayGoals);
+      if (!Number.isInteger(homeId) || !Number.isInteger(awayId) || !Number.isFinite(homeGoals) || !Number.isFinite(awayGoals)) continue;
+      const homeResult = homeGoals > awayGoals ? "W" : homeGoals < awayGoals ? "L" : "D";
+      const awayResult = homeResult === "W" ? "L" : homeResult === "L" ? "W" : "D";
+      for (const [id, result] of [[homeId, homeResult], [awayId, awayResult]] as const) {
+        const values = formByTeam.get(id) ?? [];
+        if (values.length < 5) values.push(result);
+        formByTeam.set(id, values);
+      }
+    }
+    const rowsWithForm = rows.map((row) => ({ ...row, form: formByTeam.get(row.team.id) ?? [] }));
     await db.collection<any>("leagueStandings").updateOne(
       { _id: "sportsapi:" + leagueCode + ":" + seasonYear },
       { $set: {
-        rows,
+        rows: rowsWithForm,
         verified: true,
         provider: "sportsapi",
         leagueCode,
@@ -199,7 +229,7 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
       } },
       { upsert: true },
     );
-    await runs.updateOne({ _id: dailyKey }, { $set: { status: "OK", rows: rows.length, finishedAt: new Date() } });
+    await runs.updateOne({ _id: dailyKey }, { $set: { status: "OK", rows: rowsWithForm.length, finishedAt: new Date() } });
     updated++;
     updatedLeagues.push(leagueCode);
   }

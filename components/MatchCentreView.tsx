@@ -7,7 +7,7 @@ import { Bell, ChevronLeft, Play, Radio, Shield } from "lucide-react";
 import { TeamCrest } from "./TeamCrest";
 import { PitchLineup } from "./PitchLineup";
 import { MatchReplay } from "./MatchReplay";
-import { date, Empty, FixturesForm, HeadToHead, Incidents, MatchStats, name, num, Standings, type Context } from "./MatchDetailPanels";
+import { date, Empty, FixturesForm, HeadToHead, Incidents, MatchStats, name, num, MatchStandings, type Context } from "./MatchDetailPanels";
 import { getLeague } from "@/lib/football/leagues";
 import { liveMatchMinute, matchPhase } from "@/lib/football/intelligence/presentation";
 import type { MatchIntel, Section } from "./MatchIntelligence";
@@ -107,7 +107,7 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
       content = <FixturesForm form={form} ctx={ctx} />;
       break;
     case "standings":
-      content = <Standings rows={standings} updatedAt={info?.historical?.standingsUpdatedAt} standingType={info?.historical?.standingType} ctx={ctx} />;
+      content = <MatchStandings rows={standings} updatedAt={info?.historical?.standingsUpdatedAt} standingType={info?.historical?.standingType} ctx={ctx} />;
       break;
   }
 
@@ -182,12 +182,12 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
       role={inModal ? "region" : undefined}
       aria-label={inModal && activeTab ? t(activeTab.fa, activeTab.en) : undefined}
       className={(inModal ? "min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-emerald-300 " : "min-h-[18rem] ") +
-        (selected === "lineups" ? "px-0 py-2 sm:p-4" : "p-3 sm:p-5")}
+        (selected === "lineups" || selected === "standings" ? "px-0 py-0" : "p-3 sm:p-5")}
       aria-busy={selected !== "predictions" && panelLoading}>
       {editor && <div hidden={selected !== "predictions"} className="mb-3">{editor}</div>}
       {selected === "predictions" ? predictions : panelLoading ? (
         <p role="status" className="rounded-2xl border border-white/10 p-6 text-center text-sm text-white/65">{t("در حال دریافت اطلاعات مسابقه", "Loading match information")}</p>
-      ) : <div key={selected}>{content ?? <Empty icon={Shield} title={t("اطلاعات در دسترس نیست","Match information unavailable")} />}</div>}
+      ) : <div key={selected} className={selected === "standings" ? "w-full" : ""}>{content ?? <Empty icon={Shield} title={t("اطلاعات در دسترس نیست","Match information unavailable")} />}</div>}
     </div>
   </section>;
 }
