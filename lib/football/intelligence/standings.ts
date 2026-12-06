@@ -167,7 +167,10 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
     // failure and delayed newly added cup competitions.
     if (previous?.status !== "OK" && previous?.finishedAt && now.getTime() - new Date(previous.finishedAt).getTime() < 30 * 60_000) continue;
     const reservation = await runs.updateOne(
-      { _id: dailyKey, $or: [{ status: { $exists: false } }, { status: { $in: ["UNVERIFIED", "FAILED", "RESERVED"] } }] },
+      // An older worker could record OK before materializing the table. Treat
+      // that state as retryable when `materialized` is absent or stale; this
+      // prevents a competition from being permanently skipped for the day.
+      { _id: dailyKey, $or: [{ status: { $exists: false } }, { status: { $in: ["OK", "UNVERIFIED", "FAILED", "RESERVED"] } }] },
       { $set: { createdAt: previous?.createdAt ?? now, leagueCode, day: today, status: "RESERVED", startedAt: now } },
       { upsert: !previous },
     );
