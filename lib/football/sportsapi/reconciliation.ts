@@ -47,6 +47,11 @@ async function repairMissingIncidents(db: any, now: Date): Promise<number> {
     // permanently uncertain one.
     return goals < expectedGoals || (expectedGoals === 0 && (incidents?.length ?? 0) < 3);
   }).slice(0, 4);
+  console.info("[SportsAPI] Incident archive audit", {
+    fixtures: fixtures.length,
+    details: details.length,
+    targets: targets.map((row: any) => String(row.providerMatchId)),
+  });
   if (!targets.length) return 0;
   const monitor = getMatchMonitorService();
   let repaired = 0;
