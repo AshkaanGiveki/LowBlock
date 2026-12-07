@@ -15,11 +15,15 @@ const finalReplayAt=new Map<string,number>();
 // connection below 50 channels is more reliable than queueing hundreds of
 // subscriptions that the provider silently rejects. Rich archives are drained
 // through the reserved replay lane below.
-const MAX_TRACKED_MATCHES = 9;
+const MAX_TRACKED_MATCHES = 10;
 // Lineups are usually published about an hour before kickoff. Keep a wider
 // lineup watchlist within that focused window without subscribing to the
 // entire day's fixture slate.
-const MAX_LINEUP_TRACKED_MATCHES = MAX_TRACKED_MATCHES;
+// Lineup snapshots are published before kickoff and are the most frequently
+// missed rich channel. Give them a small lineup-only lane in addition to the
+// full score/incidents/stats watchlist while staying below the provider's
+// connection budget.
+const MAX_LINEUP_TRACKED_MATCHES = 14;
 const LIVE_WINDOW_BEFORE_MS = 90 * 60_000;
 const LIVE_WINDOW_AFTER_MS = 5 * 60 * 60_000;
 const STALE_LIVE_RECOVERY_WINDOW_MS = 7 * 24 * 60 * 60_000;

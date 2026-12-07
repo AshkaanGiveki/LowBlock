@@ -124,16 +124,27 @@ export class SportsApiWebSocketManager {
           const payload = JSON.parse(typeof event.data==="string"?event.data:String(event.data));
           if(!payload||typeof payload!=="object")return;
           this.lastFrameAt=Date.now();
-          const kind=payload.type??payload.action??payload.event;
-          const channel=typeof payload.channel==="string"?payload.channel:"live-scores";
+          const rawKind=payload.type??payload.action??payload.event;
+          const kind=typeof rawKind === "string" ? rawKind.toLowerCase() : rawKind;
+          // The provider has used both top-level and nested channel fields
+          // across websocket deployments. Always associate acknowledgements
+          // and data with the actual channel instead of defaulting them to
+          // live-scores (which made rich channels look permanently unacked).
+          const channel=typeof payload.channel==="string"
+            ? payload.channel
+            : typeof payload.data?.channel === "string"
+              ? payload.data.channel
+              : typeof payload.subscription?.channel === "string"
+                ? payload.subscription.channel
+                : "live-scores";
           if(kind==="welcome"){this.natsConnected=typeof payload.natsConnected==="boolean"?payload.natsConnected:null;return}
           const h=this.health.get(channel)??(channel==="live-scores:football"?this.health.get("live-scores"):undefined);
-          if(kind==="subscribed"){if(h){h.ackAt=Date.now();h.errors=0}return}
+          if(["subscribed","subscription_succeeded","subscribe_success","subscribed_to_channel","subscription.succeeded"].includes(String(kind))){if(h){h.ackAt=Date.now();h.errors=0}return}
           if(kind==="error"||payload.error||payload.data?.error||payload.data?.data?.error){
             if(h){h.errors++;h.lastRetryAt=Date.now();this.enqueueSubscription(channel)}
             return;
           }
-          if(["pong","unsubscribed"].includes(kind))return;
+          if(["pong","unsubscribed","unsubscribe_success","subscription_unsubscribed"].includes(String(kind)))return;
           if(h)h.lastDataAt=Date.now();
           for (const listener of this.listeners) {
             listener(channel, payload);
@@ -175,6 +186,12 @@ export class SportsApiWebSocketManager {
       this.pingInterval = null;
     }
     if(this.subscriptionTimer){clearTimeout(this.subscriptionTimer);this.subscriptionTimer=null}
+    // A disconnect can happen while a paced subscribe is waiting in the
+    // queue. Those entries belong to the dead socket; retaining them would
+    // prevent the onopen handler from re-enqueueing the same channels and
+    // leave lineups/incident streams silently unsubscribed forever.
+    this.subscriptionQueue = [];
+    this.queuedSubscriptions.clear();
     if (this.ws) {
       this.ws.onopen = null;
       this.ws.onmessage = null;
