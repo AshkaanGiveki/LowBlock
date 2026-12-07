@@ -74,15 +74,13 @@ describe("sportsapi websocket manager", () => {
     const status = ws.getStatus();
     expect(status.connected).toBe(true);
     expect(status.activeSubscriptions).toContain("live-scores");
-    expect(status.activeSubscriptions).toContain("match:12345");
+    expect(status.activeSubscriptions).toEqual(["live-scores"]);
 
     const instance = mockSocketInstances[0];
     expect(instance.sent).toContain(
       JSON.stringify({ action: "subscribe", channel: "live-scores" }),
     );
-    expect(instance.sent).toContain(
-      JSON.stringify({ action: "subscribe", channel: "match:12345" }),
-    );
+    expect(instance.sent.filter((s:string)=>JSON.parse(s).action==="subscribe")).toHaveLength(1);
   });
 
   it("dispatches messages to registered listeners", async () => {
@@ -114,16 +112,16 @@ describe("sportsapi websocket manager", () => {
 
   it("handles unsubscribe requests", async () => {
     const ws = getSportsApiWsManager();
-    ws.subscribeToChannel("match:999");
+    ws.subscribeToChannel("live-scores");
     ws.connect();
     await new Promise((r) => setTimeout(r, 25));
 
-    ws.unsubscribeFromChannel("match:999");
+    ws.unsubscribeFromChannel("live-scores");
     const instance = mockSocketInstances[0];
     expect(instance.sent).toContain(
-      JSON.stringify({ action: "unsubscribe", channel: "match:999" }),
+      JSON.stringify({ action: "unsubscribe", channel: "live-scores" }),
     );
-    expect(ws.getStatus().activeSubscriptions).not.toContain("match:999");
+    expect(ws.getStatus().activeSubscriptions).not.toContain("live-scores");
   });
   const richSocket=(channel:string)=>mockSocketInstances.findLast(socket=>socket.onmessage&&socket.sent.some((s:string)=>JSON.parse(s).channel===channel));
   const subscribedCount=(channel:string)=>mockSocketInstances.flatMap(socket=>socket.sent).map((s:string)=>JSON.parse(s)).filter((s:any)=>s.action==="subscribe"&&s.channel===channel).length;
@@ -154,13 +152,13 @@ describe("sportsapi websocket manager", () => {
     const temporary=ws.requestSnapshot("match:88:stats",100);await vi.advanceTimersByTimeAsync(101);
     expect(await temporary).toBeNull();expect(ws.getStatus().activeSubscriptions).not.toContain("match:88:stats");
   });
-  it("restores every paced subscription after reconnect", async () => {
+  it("restores the global score stream after reconnect", async () => {
     vi.useFakeTimers();const ws=getSportsApiWsManager();
     for(let i=0;i<100;i++)ws.subscribeToChannel(`match:${i}`);
-    ws.connect();await vi.advanceTimersByTimeAsync(16000);expect(mockSocketInstances[0].sent.filter((s:string)=>JSON.parse(s).action==="subscribe")).toHaveLength(100);
+    ws.connect();await vi.advanceTimersByTimeAsync(16000);expect(mockSocketInstances[0].sent.filter((s:string)=>JSON.parse(s).action==="subscribe")).toHaveLength(1);
     mockSocketInstances[0].close();await vi.advanceTimersByTimeAsync(60000);
     expect(mockSocketInstances.length).toBeGreaterThan(1);
-    expect(new Set(mockSocketInstances.at(-1).sent.map((s:string)=>JSON.parse(s)).filter((s:any)=>s.action==="subscribe").map((s:any)=>s.channel)).size).toBe(100);
+    expect(new Set(mockSocketInstances.at(-1).sent.map((s:string)=>JSON.parse(s)).filter((s:any)=>s.action==="subscribe").map((s:any)=>s.channel)).size).toBe(1);
   });
 
   it("gives live incidents priority over unavailable future lineup previews", async () => {

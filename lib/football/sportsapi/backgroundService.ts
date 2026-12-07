@@ -22,12 +22,12 @@ async function performActiveMatchSubscriptionSync() {
   }).project({ providerMatchId: 1, kickoffAt: 1, status: 1 }).sort({ kickoffAt: 1 }).toArray();
   const ws = getSportsApiWsManager();
   if (!isSportsApiRealtimeEnabled()) return;
-  ws.connect(); ws.subscribeToChannel("live-scores"); ws.subscribeToChannel("live-scores:football");
+  ws.connect(); ws.subscribeToChannel("live-scores");
   const desired = new Map<string, boolean>();
-  // Every started fixture retains all channels through halftime and socket
+  // Every started fixture retains all rich channels through halftime and socket
   // reconnections. Future lineup previews cannot evict live subscriptions.
   for (const match of rows.filter(m => new Date(m.kickoffAt).getTime() <= now + 10 * 60000)) {
-    for (const suffix of ["", ":incidents", ":stats", ":lineups"]) desired.set(`match:${match.providerMatchId}${suffix}`, true);
+    for (const suffix of [":incidents", ":stats", ":lineups"]) desired.set(`match:${match.providerMatchId}${suffix}`, true);
   }
   for (const match of rows.filter(m => new Date(m.kickoffAt).getTime() > now + 10 * 60000).slice(0, 160))
     desired.set(`match:${match.providerMatchId}:lineups`, false);

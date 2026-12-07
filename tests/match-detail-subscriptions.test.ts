@@ -10,8 +10,9 @@ describe("fixture channel ownership",()=>{
   it("keeps all channels at halftime, including busy days beyond the previous limit",async()=>{
     active=Array.from({length:120},(_,i)=>({providerMatchId:String(i+1),status:i===119?"HALFTIME":"SCHEDULED",kickoffAt:new Date(Date.now()-3600000)}));
     await syncActiveMatchesSubscriptions();
-    for(const suffix of ["",":incidents",":lineups",":stats"])expect(mocks.subscribe).toHaveBeenCalledWith("match:120"+suffix);
-    expect(mocks.subscribe.mock.calls.filter(([c])=>c.startsWith("match:")).length).toBe(480);
+    for(const suffix of [":incidents",":lineups",":stats"])expect(mocks.subscribe).toHaveBeenCalledWith("match:120"+suffix);
+    expect(mocks.subscribe.mock.calls.filter(([c])=>c.startsWith("match:")).length).toBe(360);
+    expect(mocks.subscribe).not.toHaveBeenCalledWith("match:120");
   });
   it("retains final incident recovery after the REST final transition",async()=>{
     active=[{providerMatchId:"9",status:"HALFTIME",kickoffAt:new Date(Date.now()-3600000)}];await syncActiveMatchesSubscriptions();

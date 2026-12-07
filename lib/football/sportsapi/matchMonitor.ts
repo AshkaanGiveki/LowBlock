@@ -294,7 +294,7 @@ class MatchMonitorService {
     const active = new Set(getSportsApiWsManager().getStatus().activeSubscriptions);
     for (const [id] of this.snapshots) {
       if (this.snapshots.size <= 192) break;
-      if (active.has(`match:${id}`) || this.listeners.has(id) ||
+      if (["", ":incidents", ":stats", ":lineups"].some(suffix => active.has(`match:${id}${suffix}`)) || this.listeners.has(id) ||
           this.persistInFlight.has(id) || this.persistTimers.has(id) || this.pendingArchive.has(id) || this.pendingScore.has(id)) continue;
       this.snapshots.delete(id);
       this.lastDbSync.delete(id);
@@ -433,7 +433,7 @@ class MatchMonitorService {
   public subscribeMatchChannels(matchId: string) {
     if (!isSportsApiRealtimeEnabled()) return;
     const ws = getSportsApiWsManager();
-    ws.subscribeToChannel(`match:${matchId}`);
+    ws.subscribeToChannel("live-scores");
     ws.subscribeToChannel(`match:${matchId}:incidents`);
     ws.subscribeToChannel(`match:${matchId}:stats`);
     ws.subscribeToChannel(`match:${matchId}:lineups`);
@@ -565,8 +565,8 @@ class MatchMonitorService {
     // match IDs from the bounded active-match worker.
     const trackedIds = new Set(
       getSportsApiWsManager().getStatus().activeSubscriptions
-        .filter((channel) => /^match:\d+$/.test(channel))
-        .map((channel) => channel.slice("match:".length)),
+        .map(channel => channel.match(/^match:(\d+)(?::(?:incidents|stats|lineups))?$/)?.[1])
+        .filter((id): id is string => Boolean(id)),
     );
     for (const item of list) {
       if (!item) continue;

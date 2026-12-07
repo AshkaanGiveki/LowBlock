@@ -13,6 +13,7 @@ export class SportsApiWebSocketManager {
   private pingInterval: NodeJS.Timeout | null = null;
   private manualDisconnect = false;
   private lastFrameAt=0;
+  private connectedSince: Date | null = null;
   private connectTimer:ReturnType<typeof setTimeout>|null=null;
   private reconnectTimer:ReturnType<typeof setTimeout>|null=null;
   private health=new Map<string,{ackAt:number|null,lastDataAt:number|null,lastRetryAt:number,errors:number,live?:boolean}>();
@@ -36,6 +37,8 @@ export class SportsApiWebSocketManager {
     return {
       connected: this.ws !== null && this.ws.readyState === 1,
       transport: "isolated-rich-snapshots",
+      connectedSince: this.connectedSince,
+      scoreSubscriptions: [...this.activeSubscriptions].filter(channel => !this.isRich(channel)),
       richConnections: this.richSessions.size,
       activeSubscriptions: Array.from(this.activeSubscriptions),
       reconnectAttempts: this.reconnectAttempts,
@@ -46,6 +49,9 @@ export class SportsApiWebSocketManager {
   }
 
   public subscribeToChannel(channel: string, temporary = false) {
+    // Individual match-score subscriptions can also stall the upstream
+    // command loop. Football scores share one global NATS subscription.
+    if (/^match:\d+$/.test(channel) || channel === "live-scores:football") channel = "live-scores";
     if (!temporary) this.regularSubscriptions.add(channel);
     if (this.activeSubscriptions.has(channel)) return;
     this.activeSubscriptions.add(channel);
@@ -160,7 +166,7 @@ export class SportsApiWebSocketManager {
         this.isConnecting = false;
         this.subscriptionQueue = []; this.queuedSubscriptions.clear();
         if(this.connectTimer)clearTimeout(this.connectTimer);this.connectTimer=null;
-        this.lastFrameAt=Date.now();
+        this.lastFrameAt=Date.now(); this.connectedSince = new Date();
         this.reconnectAttempts = 0;
 
         // Restore subscriptions
