@@ -91,7 +91,7 @@ async function restFallback(db: Db, matchId: string, kind: DetailChannel) {
 }
 
 export async function recoverDetailJob(db: Db, job: any) {
-  const identity = { provider: "sportsapi", providerMatchId: String(job.matchId) };
+  const identity = { provider: "sportsapi", providerMatchId: String(job.matchId), duplicateOf: { $exists: false }, rawApiResponse: { $exists: true } };
   const match = await db.collection<any>("matches").findOne(identity);
   if (!match) throw new Error("Recovery fixture is missing");
   const details = await db.collection<any>("matchDetails").findOne({ provider: "sportsapi", matchId: job.matchId });

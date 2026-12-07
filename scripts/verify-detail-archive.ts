@@ -8,7 +8,7 @@ import { normalizeIncidents } from "../lib/football/sportsapi/incidents";
 async function main() {
   const db=await getDb();if(!db.databaseName.endsWith("_ci"))throw new Error("Requires isolated CI database");
   const id="9876543288", identity={provider:"sportsapi",providerMatchId:id};
-  const match={...identity,status:"FINISHED",homeGoals:5,awayGoals:6,kickoffAt:new Date(Date.now()-86400000)};
+  const match={...identity,rawApiResponse:{},status:"FINISHED",homeGoals:5,awayGoals:6,kickoffAt:new Date(Date.now()-86400000)};
   await db.collection("matches").insertOne(match);
   const original=JSON.stringify(await db.collection("matches").findOne(identity));
   const base=Date.now()-1000;

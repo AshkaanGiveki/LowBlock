@@ -93,7 +93,7 @@ export class SportsApiWebSocketManager {
   }
 
   /** Re-subscription asks for a current full list; missing deltas cannot be replayed. */
-  public requestSnapshot(channel: string, timeoutMs = 12_000): Promise<any | null> {
+  public requestSnapshot(channel: string, timeoutMs = 45_000): Promise<any | null> {
     const existing = this.snapshotRequests.get(channel); if (existing) return existing;
     const alreadySubscribed = this.activeSubscriptions.has(channel);
     const request = new Promise<any | null>(resolve => {

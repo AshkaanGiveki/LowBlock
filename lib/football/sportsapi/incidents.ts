@@ -19,7 +19,9 @@ export function normalizeIncidents(payload: any): LiveIncident[] | null {
     if (raw.rescinded === true || raw.isRescinded === true) continue;
     const kind = raw.incidentType.toLowerCase();
     const shootout = Boolean(raw.isPenaltyShootout || /shootout/i.test(kind + " " + (raw.period ?? "") + " " + (raw.incidentClass ?? "")));
-    const time = number(raw.time) ?? (kind === "period" && Number(raw.time) === -1 ? 0 : null);
+    // Coach/bench bookings use sentinel time -5 and carry benchTime.
+    // Keep the original sentinel in raw and retain the incident itself.
+    const time = number(raw.time) ?? (Number.isInteger(Number(raw.time)) && Number(raw.time) < 0 ? number(raw.benchTime) ?? 0 : null);
     if (time === null) return null;
     const type: LiveIncident["type"] = kind === "goal" ? "goal" : kind.includes("card") ? "card" : kind.includes("substitution") ? "substitution" : kind === "period" ? "period" : kind.startsWith("var") ? "var" : kind.includes("injury") ? "injury_time" : "other";
     const cardClass = String(raw.incidentClass ?? "").toLowerCase();
@@ -29,7 +31,7 @@ export function normalizeIncidents(payload: any): LiveIncident[] | null {
       type, time, addedTime: (number(raw.addedTime) ?? 0) <= 45 ? number(raw.addedTime) : null, isHome: typeof raw.isHome === "boolean" ? raw.isHome : undefined,
       playerId: number(raw.player?.id) ?? undefined, playerInId: number(raw.playerIn?.id) ?? undefined, playerOutId: number(raw.playerOut?.id) ?? undefined,
       assistId: number(raw.assist1?.id ?? raw.assist?.id) ?? undefined,
-      playerName: person(raw.player), playerInName: person(raw.playerIn), playerOutName: person(raw.playerOut),
+      playerName: person(raw.player) ?? person(raw.playerName) ?? person(raw.manager), playerInName: person(raw.playerIn), playerOutName: person(raw.playerOut),
       assistName: person(raw.assist1 ?? raw.assist ?? raw.assists?.[0] ?? raw.assistPlayer),
       cardType: type === "card" ? cardClass === "red" ? "red" : ["yellowred", "secondyellow"].includes(cardClass) ? "yellow_red" : "yellow" : undefined,
       score: home !== null && away !== null ? { home, away } : undefined,

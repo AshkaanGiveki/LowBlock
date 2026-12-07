@@ -35,4 +35,13 @@ describe("archived event integrity", () => {
     expect(incidentPlayerRole(event,{id:91,name:"F. Outgoing"})).toBe("out");
     expect(incidentPlayerRole(event,{id:92,name:"Full incoming"})).toBeNull();
   });
+  it("retains coach bookings with negative sentinel times instead of rejecting the complete timeline", () => {
+    const parsed=normalizeIncidents({incidents:[
+      {id:1,incidentType:"goal",time:56,isHome:false},
+      {id:2,incidentType:"card",time:-5,benchTime:73,isHome:false,incidentClass:"yellow",playerName:"Coach name",manager:{id:19,name:"Coach name"}},
+    ]})!;
+    expect(parsed).toHaveLength(2);expect(parsed[1]).toMatchObject({time:73,type:"card",playerName:"Coach name",raw:{time:-5,benchTime:73}});
+    expect(normalizeIncidents({incidents:[{id:3,incidentType:"card",time:-5,playerName:"Staff"}]})).toMatchObject([{time:0,playerName:"Staff"}]);
+  });
+
 });

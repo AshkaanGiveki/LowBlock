@@ -379,6 +379,7 @@ class MatchMonitorService {
       const matchRecord = await db.collection<any>("matches").findOne({
         provider: "sportsapi",
         providerMatchId: matchId,
+        duplicateOf: { $exists: false }, rawApiResponse: { $exists: true },
       });
       if (matchRecord) {
         snapshot.score.home ??= matchRecord.homeGoals ?? null;
@@ -675,7 +676,7 @@ class MatchMonitorService {
       // REST owns fixture identity, lifecycle and settlement. Socket packets
       // are observations only and can never finalize or overwrite a match.
       const current = await db.collection<any>("matches").findOne(
-        { provider: "sportsapi", providerMatchId: matchId },
+        { provider: "sportsapi", providerMatchId: matchId, duplicateOf: { $exists: false }, rawApiResponse: { $exists: true } },
         { projection: { providerMatchId: 1, status: 1, homeGoals: 1, awayGoals: 1, elapsed: 1, resultVerifiedAt: 1 } },
       );
       if (!current) return;

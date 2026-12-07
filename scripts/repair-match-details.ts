@@ -22,7 +22,9 @@ async function main(){
   for(const m of matches){const d=await db.collection<any>("matchDetails").findOne({provider:"sportsapi",matchId:String(m.providerMatchId)});if(await enqueueDetailRecovery(db,m,d)||detailRecoveryNeeds(m,d).length)await db.collection<any>("matchDetailRecovery").updateOne({_id:"sportsapi:"+m.providerMatchId},{$set:{priority:-1,nextAttemptAt:new Date()}});}
   if(process.argv.includes("--wait")){
     const deadline=Date.now()+360000;
-    while(Date.now()<deadline){const report=await rows();if(report.every(r=>r.needs.length===0))break;await new Promise(r=>setTimeout(r,5000));}
+    while(Date.now()<deadline){const report=await rows();// A provider can lack aggregate statistics for a lower-tier fixture.
+      // Keep that recovery job, while requiring every incident and lineup archive.
+      if(report.every(r=>r.verified==="verified"&&!r.needs.includes("lineups")))break;await new Promise(r=>setTimeout(r,5000));}
   }
   const after=await rows();console.log("DETAIL_AFTER="+JSON.stringify(after));
   console.log("CANONICAL_RESULTS_UNCHANGED="+(initialHash===await resultHash()));
