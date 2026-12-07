@@ -1,3 +1,5 @@
+import { normalizeIncidents } from "./incidents";
+import { ensureArchiveRecord, persistArchivedChannel } from "./archiveStore";
 import { matchElapsed, readSportsApiMinute, sportsApiPeriod } from "./minute";
 import { getSportsApiWsManager, isSportsApiRealtimeEnabled } from "./ws";
 import { getDb } from "@/lib/db/mongo";
@@ -24,6 +26,10 @@ export type LiveIncident = {
   time: number;
   addedTime?: number | null;
   isHome?: boolean;
+  playerId?: number;
+  playerInId?: number;
+  playerOutId?: number;
+  assistId?: number;
   playerName?: string;
   playerInName?: string;
   playerOutName?: string;
@@ -220,12 +226,15 @@ function reconcileScoreFromIncidents(snapshot: LiveMatchSnapshot, incidents: Liv
 class MatchMonitorService {
   private snapshots = new Map<string, LiveMatchSnapshot>();
   private pendingArchive = new Map<string,Map<ArchiveChannel,PendingArchive>>();
+  private persistedChannels = 0;
+  private lastPersistedAt: Date | null = null;
+  private acceptedTimestamps = new Map<string, number>();
   private pendingScore = new Map<string,object>();
 
   private markArchive(id:string,kind:ArchiveChannel,raw:unknown,value:PendingArchive["value"],fullSnapshot=false){
     let pending=this.pendingArchive.get(id);
     if(!pending){pending=new Map();this.pendingArchive.set(id,pending)}
-    pending.set(kind,{raw,receivedAt:new Date(),fullSnapshot:fullSnapshot||pending.get(kind)?.fullSnapshot===true,value:structuredClone(value)});
+    pending.set(kind,{raw,receivedAt:new Date(),fullSnapshot,value:structuredClone(value)});
   }
   private confirmedStatus = new Set<string>();
   private listeners = new Map<string, Set<StateListener>>();
@@ -290,6 +299,7 @@ class MatchMonitorService {
       this.snapshots.delete(id);
       this.lastDbSync.delete(id);
       this.confirmedStatus.delete(id);
+      for (const channel of this.acceptedTimestamps.keys()) if (channel === `match:${id}` || channel.startsWith(`match:${id}:`)) this.acceptedTimestamps.delete(channel);
     }
   }
 
@@ -298,6 +308,9 @@ class MatchMonitorService {
     return {
       trackedSnapshots: this.snapshots.size,
       activeListeners: [...this.listeners.values()].reduce((total, set) => total + set.size, 0),
+      persistedChannels: this.persistedChannels,
+      lastPersistedAt: this.lastPersistedAt,
+      pendingArchives: [...this.pendingArchive.values()].reduce((n, channels) => n + channels.size, 0),
       pendingWrites: this.persistTimers.size,
       inFlightWrites: this.persistInFlight.size,
     };
@@ -447,6 +460,11 @@ class MatchMonitorService {
     if (process.env.NODE_ENV !== "test" && !recovery && !getSportsApiWsManager().getStatus().activeSubscriptions.includes(channel)) return;
     const subType = matchMatch[2]; // undefined (score/match), incidents, stats, lineups, odds
 
+    const timestamp = Number(payload.timestamp);
+    if (Number.isFinite(timestamp) && timestamp > 0 && timestamp <= Date.now() + 300000) {
+      if ((this.acceptedTimestamps.get(channel) ?? 0) > timestamp) return;
+      this.acceptedTimestamps.set(channel, timestamp);
+    }
     const snapshot = this.getSnapshot(matchId);
     snapshot.rawProviderPayload ||= {};
     snapshot.lastUpdateAt = Date.now();
@@ -483,64 +501,24 @@ class MatchMonitorService {
       }
       applyProviderMinute(snapshot.score, ev, previousStatus, nextStatus);
     } else if (subType === "incidents") {
-      const rawIncidents = data.incidents || data.data?.incidents || (Array.isArray(data) ? data : []);
-      if (!Array.isArray(rawIncidents) || !rawIncidents.length) return;
-      const parsed: LiveIncident[] = [];
-      for (const inc of rawIncidents.slice(0,500)) {
-        if (!inc || typeof inc.incidentType !== "string" || typeof inc.time !== "number" || !Number.isFinite(inc.time) || inc.time < 0) continue;
-        let type: LiveIncident["type"] = "other";
-        const rawType = String(inc.incidentType || "").toLowerCase();
-        if (rawType.includes("goal")) type = "goal";
-        else if (rawType.includes("card")) type = "card";
-        else if (rawType.includes("sub")) type = "substitution";
-        else if (rawType.includes("period")) type = "period";
-        else if (rawType.includes("var")) type = "var";
-        else if (rawType.includes("injury")) type = "injury_time";
-
-        let cardType: LiveIncident["cardType"] = undefined;
-        if (type === "card") {
-          if (inc.incidentClass === "yellow") cardType = "yellow";
-          else if (inc.incidentClass === "red") cardType = "red";
-          else if (inc.incidentClass === "yellowRed") cardType = "yellow_red";
-        }
-
-        parsed.push({
-          id: String(inc.id || `${type}-${inc.time}-${inc.player?.name || ""}`),
-          type,
-          time: inc.time ?? 0,
-          addedTime: inc.addedTime ?? null,
-          isHome: typeof inc.isHome === "boolean" ? inc.isHome : undefined,
-          playerName: inc.player?.name || inc.player?.shortName,
-          playerInName: inc.playerIn?.name || inc.playerIn?.shortName,
-          playerOutName: inc.playerOut?.name || inc.playerOut?.shortName,
-          assistName: extractAssistName(inc),
-          isPenaltyShootout: isPenaltyShootoutIncident(inc),
-          cardType,
-          score:
-            inc.homeScore !== undefined && inc.awayScore !== undefined
-              ? { home: inc.homeScore, away: inc.awayScore }
-              : undefined,
-          detail: inc.text || inc.incidentClass || inc.description,
-          raw: inc,
-        });
-      }
-      if (parsed.length > 0) {
-        const byId = new Map((payload.type === "snapshot" ? [] : snapshot.incidents).map((incident) => [incident.id, incident]));
-        for (const incident of parsed) byId.set(incident.id, incident);
-        snapshot.incidents = Array.from(byId.values()).sort((a, b) => a.time - b.time);
-        reconcileScoreFromIncidents(snapshot, snapshot.incidents);
-        this.markArchive(matchId,"incidents",payload,snapshot.incidents,payload.type==="snapshot");
-      } else return;
+      const parsed = normalizeIncidents(payload);
+      if (parsed === null) return;
+      // SportsAPI incidents/update packets are full lists, including removals
+      // following VAR or rescinded cards. Untyped legacy deltas remain merges.
+      const full = ["snapshot", "update"].includes(payload.type) && data.partial !== true;
+      snapshot.incidents = mergeArchivedIncidents(snapshot.incidents, parsed, full);
+      reconcileScoreFromIncidents(snapshot, snapshot.incidents);
+      this.markArchive(matchId, "incidents", payload, snapshot.incidents, full);
     } else if (subType === "stats") {
       const groups=normalizeStats(data);
       if(!groups.length)return;
       snapshot.stats=mergeArchivedStats(snapshot.stats,groups);
-      this.markArchive(matchId,"stats",payload,snapshot.stats,payload.type==="snapshot");
+      this.markArchive(matchId,"stats",payload,snapshot.stats,["snapshot","update"].includes(payload.type));
     } else if (subType === "lineups") {
       const lineups=normalizeLineups(data,null);
       if(!lineups)return;
       snapshot.lineups=mergeArchivedLineups(snapshot.lineups,lineups);
-      if(snapshot.lineups)this.markArchive(matchId,"lineups",payload,snapshot.lineups,payload.type==="snapshot");
+      if(snapshot.lineups)this.markArchive(matchId,"lineups",payload,snapshot.lineups,["snapshot","update"].includes(payload.type));
     } else if (subType === "odds") {
       const marketsRaw = data.markets || data.data?.markets || [];
       const parsedMarkets: LiveOddsMarket[] = [];
@@ -698,7 +676,7 @@ class MatchMonitorService {
       // are observations only and can never finalize or overwrite a match.
       const current = await db.collection<any>("matches").findOne(
         { provider: "sportsapi", providerMatchId: matchId },
-        { projection: { status: 1, homeGoals: 1, awayGoals: 1, elapsed: 1 } },
+        { projection: { providerMatchId: 1, status: 1, homeGoals: 1, awayGoals: 1, elapsed: 1, resultVerifiedAt: 1 } },
       );
       if (!current) return;
 
@@ -712,25 +690,23 @@ class MatchMonitorService {
       for(const [key,value] of Object.entries(snapshot.rawProviderPayload??{}))if(scoreToken&&["score","liveScores"].includes(key))detailsUpdate["rawProviderPayload."+key]=value;
       // Save only channels with newly accepted data. In-memory values from
       // before a restart or recovery cannot rewrite unrelated archived fields.
-      const prior=pending.size?await db.collection<any>("matchDetails").findOne({matchId,provider:"sportsapi"},{projection:{incidents:1,stats:1,lineups:1}}):null;
-      for(const [kind,entry] of pending){
-        if(kind==="lineups")detailsUpdate.lineups=mergeArchivedLineups(prior?.lineups,entry.value as LiveLineups);
-        if(kind==="stats")detailsUpdate.stats=mergeArchivedStats(prior?.stats??[],entry.value as LiveStatGroup[]);
-        if(kind==="incidents")detailsUpdate.incidents=mergeArchivedIncidents(prior?.incidents??[],entry.value as LiveIncident[],entry.fullSnapshot);
-        detailsUpdate["rawProviderPayload."+kind]=entry.raw;
-        detailsUpdate["channelArchive."+kind]={receivedAt:entry.receivedAt,source:"websocket",mode:entry.fullSnapshot?"snapshot":"update"};
+      for (const [kind, entry] of pending) {
+        const stored = await persistArchivedChannel(db, { ...current, providerMatchId: matchId }, {
+          kind, value: entry.value, raw: entry.raw, fullSnapshot: entry.fullSnapshot, receivedAt: entry.receivedAt,
+        });
+        if (stored) { this.persistedChannels++; this.lastPersistedAt = new Date(); }
       }
       if (snapshot.odds && snapshot.odds.length > 0) {
         detailsUpdate.odds = snapshot.odds;
       }
 
+      await ensureArchiveRecord(db, matchId);
       await db.collection("matchDetails").updateOne(
         { matchId, provider: "sportsapi" },
         {
           $set: detailsUpdate,
           $setOnInsert: { createdAt: new Date() },
         },
-        { upsert: true },
       );
 
       const remaining=this.pendingArchive.get(matchId);

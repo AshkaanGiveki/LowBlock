@@ -89,6 +89,8 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
   const panelLoading = loading && (!live || ["h2h", "form", "standings"].includes(selected));
   const activeTab = tabs.find(tab => tab.id === selected);
 
+  const incompleteEvents = live?.quality?.incidents && live.quality.incidents.state !== "verified" &&
+    (matchPhase(match?.status) === "finished" || live.quality.incidents.state === "incomplete");
   let content: ReactNode;
   switch (selected) {
     case "stats":
@@ -102,7 +104,7 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
       break;
     case "replay":
       content = phase === "finished" && events.length && match ? (
-        <MatchReplay match={match} incidents={events} language={language} t={t} />
+        <MatchReplay match={match} eventsVerified={live?.quality?.incidents.state === "verified" || matchPhase(match.status) !== "finished"} incidents={events} language={language} t={t} />
       ) : <Empty icon={Play} title={t("بازپخش موجود نیست", "Replay unavailable")}
         description={t("بازپخش پس از پایان مسابقه و در صورت ثبت رویدادها نمایش داده می‌شود.", "Replay is available after full time when match events have been recorded.")} />;
       break;
@@ -188,6 +190,7 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
         (selected === "lineups" || selected === "standings" ? "px-0 py-0" : "p-3 sm:p-5")}
       aria-busy={selected !== "predictions" && panelLoading}>
       {editor && <div hidden={selected !== "predictions"} className="mb-3">{editor}</div>}
+      {incompleteEvents && ["timeline", "lineups", "replay"].includes(selected) && <p role="status" className="mb-3 rounded-xl border border-amber-300/15 bg-amber-300/5 px-4 py-3 text-xs leading-6 text-amber-100/80">{t("رویدادهای مسابقه در حال تکمیل و بررسی هستند.", "Match events are being recovered and verified.")}</p>}
       {selected === "predictions" ? predictions : panelLoading ? (
         <p role="status" className="rounded-2xl border border-white/10 p-6 text-center text-sm text-white/65">{t("در حال دریافت اطلاعات مسابقه", "Loading match information")}</p>
       ) : <div key={selected} className={selected === "standings" ? "w-full" : ""}>{content ?? <Empty icon={Shield} title={t("اطلاعات در دسترس نیست","Match information unavailable")} />}</div>}

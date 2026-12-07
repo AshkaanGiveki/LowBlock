@@ -11,11 +11,12 @@ import type { LiveIncident } from "@/lib/football/sportsapi/matchMonitor";
 type ReplayProps = {
   match: any;
   incidents: LiveIncident[];
+  eventsVerified?: boolean;
   language: "fa" | "en";
   t: (fa: string, en: string) => string;
 };
 
-export function MatchReplay({ match, incidents, language, t }: ReplayProps) {
+export function MatchReplay({ match, incidents, eventsVerified = true, language, t }: ReplayProps) {
   const [playing, setPlaying] = useState(false);
   const [minute, setMinute] = useState(0);
   const [fast, setFast] = useState(false);
@@ -29,13 +30,13 @@ export function MatchReplay({ match, incidents, language, t }: ReplayProps) {
     ? {home: match.homeGoals, away: match.awayGoals} : lastScore ?? {home: 0, away: 0};
 
   useEffect(() => {
-    if (!playing || minute >= maxMinute) return;
+    if (!eventsVerified || !playing || minute >= maxMinute) return;
     const timer = setTimeout(() => {
       setMinute(minute + 1);
       if (minute + 1 >= maxMinute) setPlaying(false);
     }, active.length ? (fast ? 850 : 2200) : (fast ? 130 : 300));
     return () => clearTimeout(timer);
-  }, [playing, minute, maxMinute, active.length, fast]);
+  }, [eventsVerified, playing, minute, maxMinute, active.length, fast]);
 
   const homeName = teamName(language,match.homeTeam.id,match.homeTeam.name,match.provider,match.homeTeam.faName);
   const awayName = teamName(language,match.awayTeam.id,match.awayTeam.name,match.provider,match.awayTeam.faName);
@@ -43,6 +44,7 @@ export function MatchReplay({ match, incidents, language, t }: ReplayProps) {
   const markerMinutes = [...new Set(sorted.filter(event => event.type === "goal" && event.time > 0 && !event.isPenaltyShootout).map(event => event.time))];
   const control = "grid size-10 shrink-0 place-items-center rounded-full border border-white/15 bg-white/5 text-white hover:bg-white/10";
 
+  if (!eventsVerified) return <div role="status" className="rounded-2xl border border-white/10 bg-white/[.025] p-8 text-center text-sm leading-7 text-white/65">{t("بازپخش پس از تکمیل رویدادهای مسابقه آماده می‌شود.", "Replay will be ready once the match events have been verified.")}</div>;
   return <section className="overflow-hidden rounded-[1.4rem] border border-white/10 bg-[#111b20]">
     <div className="flex items-center justify-between gap-2 px-4 py-3">
       <h3 className="flex items-center gap-2 text-sm font-bold"><Tv size={16} className="text-emerald-300" />{t("بازپخش رویدادها", "Event replay")}</h3>

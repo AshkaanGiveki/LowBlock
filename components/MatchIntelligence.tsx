@@ -8,6 +8,7 @@ export type Section = "predictions" | "stats" | "timeline" | "lineups" | "replay
 export type MatchIntel = {
   match: any;
   live: {
+    quality?: { incidents: { state: string; expectedGoals: {home:number|null;away:number|null}; recordedGoals: {home:number;away:number} } };
     score?: { home: number | null; away: number | null; elapsed?: number | null; status?: string; penalties?: { home: number | null; away: number | null } };
     incidents?: Array<any>;
     stats?: Array<{ groupName: string; items: Array<any> }>;

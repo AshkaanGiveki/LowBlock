@@ -1,3 +1,4 @@
+import { matchDetailQuality } from "../sportsapi/detailIntegrity";
 import { publicMatchScore } from "../sportsapi/authority";
 import { WOMENS_FIXTURE_MONGO_EXCLUSIONS } from "@/lib/football/fixtureEligibility";
 import { createHash } from "node:crypto";
@@ -108,6 +109,7 @@ export async function readMatchIntelligence(
     const payload = {
       match: publicMatchPayload,
       live: liveSnapshot ? {
+        quality: matchDetailQuality(match, details),
         score: futureKickoff ? { home: null, away: null, status: "SCHEDULED", elapsed: null } : score ?? null,
         incidents: liveSnapshot.incidents ?? [],
         stats: liveSnapshot.stats ?? [],

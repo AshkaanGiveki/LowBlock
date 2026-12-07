@@ -273,6 +273,7 @@ export async function ensureIndexes() {
     db
       .collection("leagueInsightStandings")
       .createIndex({ leagueCode: 1, season: 1, day: 1 }, { unique: true }),
+    db.collection("matchDetailRecovery").createIndex({ nextAttemptAt: 1, priority: 1, leaseUntil: 1 }),
     db.collection("syncRuns").createIndex({ provider: 1, startedAt: -1 }),
     db
       .collection("externalIdentities")

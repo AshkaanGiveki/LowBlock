@@ -12,8 +12,8 @@ describe("durable match archive",()=>{
  it("fills the missing team independently without losing the existing XI",()=>{
   const result=mergeArchivedLineups({...complete,away:side(20,0)},{confirmed:true,home:side(1,0),away:side(20,11)});
   expect(result).toEqual(complete);
-  expect(missingArchiveChannels({lineups:result,stats:[{items:[1]}]})).toEqual([]);
-  expect(missingArchiveChannels({lineups:null,stats:[]})).toEqual(["lineups","stats"]);
+  expect(missingArchiveChannels({lineups:result,stats:[{items:[1]}],incidents:[]})).toEqual([]);
+  expect(missingArchiveChannels({lineups:null,stats:[]})).toEqual(["lineups","stats","incidents"]);
  });
  it("retains manager metadata when a later lineup omits it",()=>{
   const previous={...complete,home:{...complete.home,managerName:"O. Bennett"}};
@@ -28,6 +28,6 @@ describe("durable match archive",()=>{
   const next:LiveIncident[]=[{id:"2",type:"card",time:26}];
   expect(mergeArchivedIncidents(old,next)).toEqual([old[0],next[0]]);
   expect(mergeArchivedIncidents(old,next,true)).toEqual(next);
-  expect(mergeArchivedIncidents(old,[],true)).toEqual(old);
+  expect(mergeArchivedIncidents(old,[],true)).toEqual([]);
  });
 });

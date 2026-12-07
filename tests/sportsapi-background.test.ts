@@ -1,4 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
+vi.mock("ws", () => ({ default: class { constructor(url: string) { return new globalThis.WebSocket(url); } } }));
 import {
   getMatchMonitorService,
 } from "@/lib/football/sportsapi/matchMonitor";

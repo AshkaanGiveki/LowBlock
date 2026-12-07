@@ -31,7 +31,7 @@ export function mergeArchivedStats(previous:LiveStatGroup[]=[],incoming:LiveStat
 }
 /** A complete provider snapshot can remove corrected events; a delta cannot. */
 export function mergeArchivedIncidents(previous:LiveIncident[]=[],incoming:LiveIncident[]=[],completeSnapshot=false):LiveIncident[]{
- if(!incoming.length)return previous;
+ if(!incoming.length)return completeSnapshot?[]:previous;
  const events=new Map((completeSnapshot?[]:previous).map(x=>[x.id,x]));
  for(const event of incoming)if(event?.id)events.set(event.id,event);
  return [...events.values()].sort((a,b)=>a.time-b.time||(a.addedTime??0)-(b.addedTime??0));

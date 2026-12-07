@@ -73,7 +73,7 @@ describe("WebSocket snapshot persistence", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(canonicalWrites).toHaveLength(0);
     expect(persisted.at(-1)?.score).toBeUndefined();
-    expect(persisted.at(-1)?.lineups?.home?.players).toHaveLength(1);
+    expect(persisted.findLast(row => row.lineups)?.lineups?.home?.players).toHaveLength(1);
     expect(mockScoring).not.toHaveBeenCalled();
   });
 

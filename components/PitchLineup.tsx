@@ -1,4 +1,5 @@
 "use client";
+import { incidentPlayerRole } from "@/lib/football/sportsapi/incidents";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import clsx from "clsx";
@@ -111,7 +112,8 @@ export function PitchLineup({ lineups, match, language, t, incidents, showSquad 
   const manager = lineup.managerName?.trim() || staffName(lineup.manager) || staffName(lineup.coach) || team?.managerName?.trim() || team?.coachName?.trim() || staffName(team?.manager) || staffName(team?.coach);
   const counts = formationRows(lineup.formation, 11);
   const pitchRows = counts && lineup.players.length === 11 && splitPlayers(lineup.players, counts);
-  const sideIncidents = incidents.filter(incident => incident.isHome === (side === "home"));
+  const teamPlayers = [...lineup.players, ...(lineup.substitutes ?? [])];
+  const sideIncidents = incidents.filter(incident => incident.isHome === (side === "home") || teamPlayers.some(player => incidentPlayerRole(incident, player) !== null));
 
   return (
     <div className={clsx(styles.lineup, showSquad && styles.withSquad)} dir={language === "fa" ? "rtl" : "ltr"} lang={language}>
@@ -200,7 +202,7 @@ function SquadList({ players, incidents = [], compact = false }: { players: Play
             <span className={styles.reserveBadges}>
               {incidents.filter(incident => incidentMatchesPlayer(incident, player)).map((incident, index) => (
                 <IncidentIcon key={incident.id ?? index} kind={getIncidentKind(incident)}
-                  direction={matchesName(incident.playerInName, player) ? "in" : "out"} />
+                  direction={incidentPlayerRole(incident, player) === "in" ? "in" : "out"} />
               ))}
             </span>
           </span>
@@ -262,8 +264,7 @@ function matchesName(name: unknown, player: Player) {
 }
 
 function incidentMatchesPlayer(incident: any, player: Player) {
-  return [incident.playerName, incident.playerInName, incident.playerOutName, incident.assistName]
-    .some(name => matchesName(name, player));
+  return incidentPlayerRole(incident, player) !== null;
 }
 
 function AdaptivePlayerName({ name }: { name: string }) {
@@ -301,10 +302,10 @@ function PitchPlayer({ player, incidents, goalkeeper, language }: { player: Play
   const kinds = new Set<IncidentKind>();
   let substitution: "in" | "out" | undefined;
   for (const incident of relevant) {
-    if (matchesName(incident.assistName, player)) kinds.add("assist");
-    if (matchesName(incident.playerInName, player)) substitution = "in";
-    if (matchesName(incident.playerOutName, player)) substitution = "out";
-    if (matchesName(incident.playerName, player) && incident.type !== "card") kinds.add(getIncidentKind(incident));
+    if (incidentPlayerRole(incident, player) === "assist") kinds.add("assist");
+    if (incidentPlayerRole(incident, player) === "in") substitution = "in";
+    if (incidentPlayerRole(incident, player) === "out") substitution = "out";
+    if (incidentPlayerRole(incident, player) === "player" && incident.type !== "card") kinds.add(getIncidentKind(incident));
   }
   if (substitution) kinds.add("substitution");
   const badges = [...kinds].slice(0, 3);

@@ -42,6 +42,32 @@ async function main() {
     const { startLiveIngestionOwnership } = await import("../lib/football/sportsapi/ownerLease");
     await startLiveIngestionOwnership();
   }
+  if (!once && process.env.FOOTBALL_DATA_PROVIDER === "sportsapi") {
+    const { runDetailRecoveryCycle } = await import("../lib/football/sportsapi/detailRecovery");
+    const recoverDetails = () => { void runDetailRecoveryCycle().then(result => {
+      if (!(result as any).skipped) console.info(JSON.stringify({ type: "lowblock.details.recovery", ...result }));
+    }).catch(error => console.error("detail_recovery_failed", error)); };
+    recoverDetails();
+    const detailTimer = setInterval(recoverDetails, 20_000); detailTimer.unref?.();
+  }
+  if (!once && process.env.FOOTBALL_DATA_PROVIDER === "sportsapi") {
+    const { getDb } = await import("../lib/db/mongo");
+    const { getSportsApiWsManager, isSportsApiRealtimeEnabled } = await import("../lib/football/sportsapi/ws");
+    const { getMatchMonitorService } = await import("../lib/football/sportsapi/matchMonitor");
+    let healthRunning = false;
+    const recordHealth = async () => {
+      if (healthRunning) return; healthRunning = true;
+      try {
+        const db = await getDb();
+        await db.collection<any>("liveIngestionHealth").updateOne({ _id: "sportsapi" }, { $set: {
+          at: new Date(), pid: process.pid, owner: isSportsApiRealtimeEnabled(),
+          ...getSportsApiWsManager().getStatus(), ...getMatchMonitorService().getMetrics(),
+        } }, { upsert: true });
+      } catch (error) { console.error("live_health_write_failed", error instanceof Error ? error.name : "Error"); }
+      finally { healthRunning = false; }
+    };
+    void recordHealth(); const healthTimer = setInterval(() => { void recordHealth(); }, 15_000); healthTimer.unref?.();
+  }
   console.info(JSON.stringify({ type: "lowblock.worker.ready", pid: process.pid }));
   // Historical intelligence is materialized by the worker, not computed for viewers.
   let intelligenceRefreshRunning = false;

@@ -130,11 +130,7 @@ export async function reserveSportsApiQuotaBatch(
   attempts: number,
   source = "lowblock-rest",
 ): Promise<{ allowed: boolean; unavailable: boolean; used: number | null; limit: number; day: string }> {
-  // Keep the normal discovery/result budget conservative. A bounded incident
-  // repair is allowed to use part of the provider's otherwise-unused reserve
-  // so stale finished archives can be restored without touching discovery.
-  const configured = Math.max(0, Number(env.SPORTSAPI_DAILY_REQUEST_BUDGET) || 0);
-  const hardLimit = source === "incident-repair" ? 80 : Math.min(60, configured || 60);
+  const hardLimit = Math.min(60, Math.max(0, Number(env.SPORTSAPI_DAILY_REQUEST_BUDGET) || 0));
   if (!Number.isInteger(attempts) || attempts < 1 || attempts > 60) {
     throw new RangeError("SportsAPI reservation must cover 1-60 attempts");
   }
@@ -179,7 +175,7 @@ export async function reserveSportsApiQuotaBatch(
 export async function fetchSportsApi<T>(
   path: string,
   params: Record<string, string> = {},
-  quotaSource = "lowblock-rest",
+  purpose?: "detail-recovery",
 ): Promise<SportsApiRestResponse<T>> {
   const startedAt = performance.now();
   const url = new URL(`${env.SPORTSAPI_BASE_URL}${path}`);
@@ -187,15 +183,12 @@ export async function fetchSportsApi<T>(
 
   // Every caller, including external hosted-sync reservations, uses the same
   // database counter before a provider request. Never make an unreserved call.
-  // Incident repair is authoritative for a finished match whose WebSocket
-  // archive was incomplete. Treat this narrow endpoint as core recovery work;
-  // all other rich/optional endpoints still yield to the reserved quota.
-  const core = /\/(schedule\/|match\/\d+(?:\/incidents)?$|events\/last\/|today$)/.test(path);
+  const core = purpose === "detail-recovery" || /\/(schedule\/|match\/\d+$|events\/last\/|today$)/.test(path);
   if (!core) {
     const quota = await getSportsApiQuota();
     if ((quota.remaining ?? 0) <= 40) return { success: false, error: { code: 429, message: "REST budget reserved for fixture discovery and final results" } };
   }
-  const reservation = await reserveSportsApiQuotaBatch(1, quotaSource);
+  const reservation = await reserveSportsApiQuotaBatch(1, "lowblock-rest");
   if (!reservation.allowed) {
     return {
       success: false,

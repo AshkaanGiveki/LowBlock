@@ -1,3 +1,4 @@
+import NodeWebSocket from "ws";
 import { env } from "@/lib/env";
 
 export type WsMessageCallback = (channel: string, data: any) => void;
@@ -5,6 +6,7 @@ export type WsMessageCallback = (channel: string, data: any) => void;
 export class SportsApiWebSocketManager {
   private ws: WebSocket | null = null;
   private activeSubscriptions = new Set<string>();
+  private regularSubscriptions = new Set<string>();
   private reconnectAttempts = 0;
   private listeners: WsMessageCallback[] = [];
   private isConnecting = false;
@@ -13,17 +15,28 @@ export class SportsApiWebSocketManager {
   private lastFrameAt=0;
   private connectTimer:ReturnType<typeof setTimeout>|null=null;
   private reconnectTimer:ReturnType<typeof setTimeout>|null=null;
-  private health=new Map<string,{ackAt:number|null,lastDataAt:number|null,lastRetryAt:number,errors:number}>();
+  private health=new Map<string,{ackAt:number|null,lastDataAt:number|null,lastRetryAt:number,errors:number,live?:boolean}>();
   private subscriptionQueue:string[]=[];
   private queuedSubscriptions=new Set<string>();
   private subscriptionTimer:ReturnType<typeof setTimeout>|null=null;
   private natsConnected:boolean|null=null;
+  private snapshotRequests = new Map<string, Promise<any | null>>();
 
+  // Upstream stops processing later commands after a rich subscription.
+  // Never put rich channels on the score socket. Fetch their complete WS
+  // snapshots through a bounded pool, closing each session after delivery.
+  private richSessions = new Map<string, { socket: WebSocket; timer: ReturnType<typeof setTimeout> }>();
+  private richNextAt = new Map<string, number>();
+  private richPump: ReturnType<typeof setInterval> | null = null;
+  private isRich(channel: string) { return /^match:\d+:(incidents|stats|lineups)$/.test(channel); }
+  private richCadence(channel: string) { return channel.endsWith(":incidents") ? 15_000 : channel.endsWith(":stats") ? 30_000 : 60_000; }
   constructor() {}
 
   public getStatus() {
     return {
       connected: this.ws !== null && this.ws.readyState === 1,
+      transport: "isolated-rich-snapshots",
+      richConnections: this.richSessions.size,
       activeSubscriptions: Array.from(this.activeSubscriptions),
       reconnectAttempts: this.reconnectAttempts,
       lastFrameAt:this.lastFrameAt?new Date(this.lastFrameAt):undefined,
@@ -32,20 +45,78 @@ export class SportsApiWebSocketManager {
     };
   }
 
-  public subscribeToChannel(channel: string) {
+  public subscribeToChannel(channel: string, temporary = false) {
+    if (!temporary) this.regularSubscriptions.add(channel);
     if (this.activeSubscriptions.has(channel)) return;
     this.activeSubscriptions.add(channel);
     this.health.set(channel,{ackAt:null,lastDataAt:null,lastRetryAt:Date.now(),errors:0});
-    this.enqueueSubscription(channel);
+    if (this.isRich(channel)) { this.richNextAt.set(channel, 0); if (this.richPump) this.pumpRichChannels(); }
+    else this.enqueueSubscription(channel);
   }
 
-  public unsubscribeFromChannel(channel: string) {
+  public unsubscribeFromChannel(channel: string, temporary = false) {
+    if (!temporary) { this.regularSubscriptions.delete(channel); if (this.snapshotRequests.has(channel)) return; }
     if (!this.activeSubscriptions.has(channel)) return;
     this.activeSubscriptions.delete(channel);
     this.health.delete(channel);
+    if (this.isRich(channel)) { this.closeRichSession(channel); this.richNextAt.delete(channel); return; }
     this.queuedSubscriptions.delete(channel);
     this.subscriptionQueue=this.subscriptionQueue.filter(item=>item!==channel);
     if (this.ws !== null && this.ws.readyState === 1) this.ws.send(JSON.stringify({ action: "unsubscribe", channel }));
+  }
+
+  public setChannelLive(channel: string, live: boolean) {
+    const health = this.health.get(channel); if (health) health.live = live;
+  }
+
+  public replayChannel(channel: string) {
+    if (!this.activeSubscriptions.has(channel)) return;
+    if (this.isRich(channel)) { this.richNextAt.set(channel, 0); this.pumpRichChannels(); return; }
+    const health = this.health.get(channel);
+    if (health) { health.ackAt = null; health.lastRetryAt = Date.now(); }
+    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ action: "unsubscribe", channel }));
+    this.enqueueSubscription(channel);
+  }
+
+  /** A connected socket is not proof each of its channels still delivers. */
+  public checkChannelHealth(now = Date.now()) {
+    let replayed = 0;
+    for (const [channel, health] of this.health) {
+      if (!channel.startsWith("match:") || replayed >= 12) continue;
+      const quietLimit = channel.endsWith(":lineups") ? 10 * 60_000 : 90_000;
+      const retryDelay = Math.min(300_000, 30_000 * 2 ** Math.min(health.errors, 3));
+      const missingSnapshot = health.lastDataAt === null && now - health.lastRetryAt >= retryDelay;
+      const stalled = health.live && now - Math.max(health.lastDataAt ?? 0, health.lastRetryAt) >= quietLimit;
+      if (missingSnapshot || stalled) { health.errors++; this.replayChannel(channel); replayed++; }
+    }
+    return replayed;
+  }
+
+  /** Re-subscription asks for a current full list; missing deltas cannot be replayed. */
+  public requestSnapshot(channel: string, timeoutMs = 12_000): Promise<any | null> {
+    const existing = this.snapshotRequests.get(channel); if (existing) return existing;
+    const alreadySubscribed = this.activeSubscriptions.has(channel);
+    const request = new Promise<any | null>(resolve => {
+      const startedAt = Date.now();
+      let finished = false;
+      const finish = (value: any | null) => {
+        if (finished) return; finished = true;
+        clearTimeout(timer); this.removeListener(listener);
+        if (!this.regularSubscriptions.has(channel)) this.unsubscribeFromChannel(channel, true);
+        resolve(value);
+      };
+      const listener: WsMessageCallback = (name, frame) => {
+        if (name !== channel || !["snapshot", "update"].includes(frame.type)) return;
+        if (Number.isFinite(Number(frame.timestamp)) && Number(frame.timestamp) < startedAt - 5000) return;
+        finish(frame);
+      };
+      const timer = setTimeout(() => finish(null), timeoutMs);
+      this.addListener(listener);
+      if (alreadySubscribed) this.replayChannel(channel); else this.subscribeToChannel(channel, true);
+      this.connect();
+    }).finally(() => this.snapshotRequests.delete(channel));
+    this.snapshotRequests.set(channel, request);
+    return request;
   }
 
   public addListener(cb: WsMessageCallback) {
@@ -66,6 +137,7 @@ export class SportsApiWebSocketManager {
     if (!isSportsApiRealtimeEnabled()) return;
     const apiKey = env.SPORTSAPI_API_KEY || process.env.SPORTSAPI_API_KEY;
     if (!apiKey) return;
+    this.startRichPump();
     if ((this.ws !== null && this.ws.readyState === 1) || this.isConnecting) return;
 
     this.manualDisconnect = false;
@@ -75,14 +147,18 @@ export class SportsApiWebSocketManager {
     const url=endpoint.toString();
 
     try {
-      this.ws = new WebSocket(url);
+      // Use the Node transport with automatic protocol ping/pong handling.
+      // Its browser-compatible event properties match this manager's interface.
+      this.ws = new NodeWebSocket(url) as unknown as WebSocket;
       const socket=this.ws;
       this.connectTimer=setTimeout(()=>{if(this.ws===socket&&socket.readyState===0){this.cleanup();this.scheduleReconnect()}},15000);
       this.connectTimer.unref?.();
 
       this.ws.onopen = () => {
         if (!isSportsApiRealtimeEnabled()) { this.disconnect(); return; }
+        if (this.ws !== socket) return;
         this.isConnecting = false;
+        this.subscriptionQueue = []; this.queuedSubscriptions.clear();
         if(this.connectTimer)clearTimeout(this.connectTimer);this.connectTimer=null;
         this.lastFrameAt=Date.now();
         this.reconnectAttempts = 0;
@@ -90,8 +166,9 @@ export class SportsApiWebSocketManager {
         // Restore subscriptions
         for (const channel of this.activeSubscriptions) {
           if (this.ws !== null && this.ws.readyState === 1) {
-            this.health.set(channel,{ackAt:null,lastDataAt:null,lastRetryAt:Date.now(),errors:0});
-            this.enqueueSubscription(channel);
+            this.health.set(channel,{ackAt:null,lastDataAt:null,lastRetryAt:Date.now(),errors:0,live:this.health.get(channel)?.live});
+            if (this.isRich(channel)) this.richNextAt.set(channel, 0);
+            else this.enqueueSubscription(channel);
           }
         }
         this.flushSubscriptionQueue();
@@ -102,59 +179,18 @@ export class SportsApiWebSocketManager {
           if (this.ws !== null && this.ws.readyState === 1) {
             if(Date.now()-this.lastFrameAt>90000){this.cleanup();this.scheduleReconnect();return}
             this.ws.send(JSON.stringify({ action: "ping", channel:"live-scores" }));
-            // Retry unacknowledged subscriptions forever. A transient provider
-            // rejection must never become a permanent dead channel after three
-            // attempts (the old cap left live matches frozen indefinitely).
-            const now = Date.now();
-            for(const [channel,h] of this.health){
-              const retryAfter = Math.min(60_000, 10_000 * Math.pow(2, Math.min(h.errors, 2)));
-              if(!h.ackAt && now-h.lastRetryAt>retryAfter){
-                h.lastRetryAt=now;
-                h.errors++;
-                this.enqueueSubscription(channel);
-              }
-            }
+            this.checkChannelHealth();
           }
         }, 30000);
         this.pingInterval.unref?.();
       };
 
       this.ws.onmessage = (event) => {
-        try {
-          const payload = JSON.parse(typeof event.data==="string"?event.data:String(event.data));
-          if(!payload||typeof payload!=="object")return;
-          this.lastFrameAt=Date.now();
-          const rawKind=payload.type??payload.action??payload.event;
-          const kind=typeof rawKind === "string" ? rawKind.toLowerCase() : rawKind;
-          // The provider has used both top-level and nested channel fields
-          // across websocket deployments. Always associate acknowledgements
-          // and data with the actual channel instead of defaulting them to
-          // live-scores (which made rich channels look permanently unacked).
-          const channel=typeof payload.channel==="string"
-            ? payload.channel
-            : typeof payload.data?.channel === "string"
-              ? payload.data.channel
-              : typeof payload.subscription?.channel === "string"
-                ? payload.subscription.channel
-                : "live-scores";
-          if(kind==="welcome"){this.natsConnected=typeof payload.natsConnected==="boolean"?payload.natsConnected:null;return}
-          const h=this.health.get(channel)??(channel==="live-scores:football"?this.health.get("live-scores"):undefined);
-          if(["subscribed","subscription_succeeded","subscribe_success","subscribed_to_channel","subscription.succeeded"].includes(String(kind))){if(h){h.ackAt=Date.now();h.errors=0}return}
-          if(kind==="error"||payload.error||payload.data?.error||payload.data?.data?.error){
-            if(h){h.errors++;h.lastRetryAt=Date.now();this.enqueueSubscription(channel)}
-            return;
-          }
-          if(["pong","unsubscribed","unsubscribe_success","subscription_unsubscribed"].includes(String(kind)))return;
-          if(h)h.lastDataAt=Date.now();
-          for (const listener of this.listeners) {
-            listener(channel, payload);
-          }
-        } catch (err) {
-          console.error("[SportsAPI WS] Parse Error:", err);
-        }
+        if (this.ws === socket) this.acceptFrame(event.data);
       };
 
       this.ws.onclose = () => {
+        if (this.ws !== socket) return;
         this.cleanup();
         if (!this.manualDisconnect) {
           this.scheduleReconnect();
@@ -162,6 +198,7 @@ export class SportsApiWebSocketManager {
       };
 
       this.ws.onerror = (err) => {
+        if (this.ws !== socket) return;
         console.warn("[SportsAPI WS] Transport error");
         this.ws?.close();
       };
@@ -174,7 +211,79 @@ export class SportsApiWebSocketManager {
 
   public disconnect() {
     this.manualDisconnect = true;
+    if (this.richPump) clearInterval(this.richPump); this.richPump = null;
+    for (const channel of this.richSessions.keys()) this.closeRichSession(channel);
     this.cleanup();
+  }
+
+  private acceptFrame(raw: unknown, expectedChannel?: string): boolean {
+    try {
+      const payload = JSON.parse(typeof raw === "string" ? raw : String(raw));
+      if (!payload || typeof payload !== "object") return false;
+      const rawKind = payload.type ?? payload.action ?? payload.event;
+      const kind = typeof rawKind === "string" ? rawKind.toLowerCase() : rawKind;
+      const channel = typeof payload.channel === "string" ? payload.channel
+        : typeof payload.data?.channel === "string" ? payload.data.channel
+        : typeof payload.subscription?.channel === "string" ? payload.subscription.channel : expectedChannel ?? "live-scores";
+      if (expectedChannel && channel !== expectedChannel && kind !== "welcome") return false;
+      if (!expectedChannel && this.isRich(channel)) return false;
+      payload.channel = channel; if (typeof kind === "string") payload.type = kind;
+      if (!expectedChannel) this.lastFrameAt = Date.now();
+      if (kind === "welcome") {
+        if (!expectedChannel) this.natsConnected = typeof payload.natsConnected === "boolean" ? payload.natsConnected : null;
+        return false;
+      }
+      const health = this.health.get(channel) ?? (channel === "live-scores:football" ? this.health.get("live-scores") : undefined);
+      if (["subscribed","subscription_succeeded","subscribe_success","subscribed_to_channel","subscription.succeeded"].includes(String(kind))) {
+        if (health) { health.ackAt = Date.now(); health.errors = 0; } return false;
+      }
+      if (kind === "error" || payload.error || payload.data?.error || payload.data?.data?.error) {
+        if (health) { health.errors++; health.ackAt = null; } return false;
+      }
+      if (["pong","unsubscribed","unsubscribe_success","subscription_unsubscribed"].includes(String(kind))) return false;
+      if (health) { health.lastDataAt = Date.now(); health.ackAt ??= Date.now(); health.errors = 0; }
+      for (const listener of this.listeners) {
+        try { listener(channel, payload); } catch (error) { console.error("[SportsAPI WS] Listener failed", error); }
+      }
+      return ["snapshot","update"].includes(String(kind));
+    } catch { console.error("[SportsAPI WS] Invalid JSON frame"); return false; }
+  }
+
+  private startRichPump() {
+    if (this.richPump) return;
+    this.richPump = setInterval(() => this.pumpRichChannels(), 250); this.richPump.unref?.();
+  }
+
+  private closeRichSession(channel: string) {
+    const session = this.richSessions.get(channel); if (!session) return;
+    this.richSessions.delete(channel); clearTimeout(session.timer);
+    session.socket.onopen = null; session.socket.onmessage = null; session.socket.onclose = null; session.socket.onerror = () => {};
+    try { session.socket.close(); } catch { /* already closing */ }
+  }
+
+  private pumpRichChannels() {
+    if (!isSportsApiRealtimeEnabled() || this.manualDisconnect) return;
+    const apiKey = env.SPORTSAPI_API_KEY || process.env.SPORTSAPI_API_KEY; if (!apiKey) return;
+    const now = Date.now();
+    const due = [...this.activeSubscriptions].filter(channel => this.isRich(channel) && !this.richSessions.has(channel) && (this.richNextAt.get(channel) ?? 0) <= now)
+      .sort((a,b) => Number(this.snapshotRequests.has(b)) - Number(this.snapshotRequests.has(a)) || (this.richNextAt.get(a) ?? 0) - (this.richNextAt.get(b) ?? 0));
+    for (const channel of due) {
+      if (this.richSessions.size >= 4) break;
+      const endpoint = new URL(env.SPORTSAPI_WS_URL); endpoint.searchParams.set("x-api-key", apiKey);
+      const socket = new NodeWebSocket(endpoint.toString()) as unknown as WebSocket;
+      const health = this.health.get(channel); if (health) health.lastRetryAt = now;
+      const finish = (success: boolean) => {
+        if (this.richSessions.get(channel)?.socket !== socket) return;
+        if (!success && health) health.errors++;
+        this.richNextAt.set(channel, Date.now() + (success ? this.richCadence(channel) : Math.min(60_000, 3000 * 2 ** Math.min(health?.errors ?? 1, 4))));
+        this.closeRichSession(channel);
+      };
+      const timer = setTimeout(() => finish(false), 9000); timer.unref?.();
+      this.richSessions.set(channel, { socket, timer });
+      socket.onopen = () => { if (isSportsApiRealtimeEnabled()) socket.send(JSON.stringify({ action: "subscribe", channel })); else finish(false); };
+      socket.onmessage = event => { if (this.richSessions.get(channel)?.socket === socket && this.acceptFrame(event.data, channel)) finish(true); };
+      socket.onerror = () => finish(false); socket.onclose = () => finish(false);
+    }
   }
 
   private cleanup() {
@@ -186,17 +295,12 @@ export class SportsApiWebSocketManager {
       this.pingInterval = null;
     }
     if(this.subscriptionTimer){clearTimeout(this.subscriptionTimer);this.subscriptionTimer=null}
-    // A disconnect can happen while a paced subscribe is waiting in the
-    // queue. Those entries belong to the dead socket; retaining them would
-    // prevent the onopen handler from re-enqueueing the same channels and
-    // leave lineups/incident streams silently unsubscribed forever.
-    this.subscriptionQueue = [];
-    this.queuedSubscriptions.clear();
+    this.subscriptionQueue=[]; this.queuedSubscriptions.clear();
     if (this.ws) {
       this.ws.onopen = null;
       this.ws.onmessage = null;
       this.ws.onclose = null;
-      this.ws.onerror = null;
+      this.ws.onerror = () => {};
       if (this.ws.readyState === 0 || this.ws.readyState === 1) {
         try { this.ws.close(); } catch { /* socket already closing */ }
       }
@@ -212,12 +316,6 @@ export class SportsApiWebSocketManager {
     if(!this.activeSubscriptions.has(channel)||this.queuedSubscriptions.has(channel))return;
     this.queuedSubscriptions.add(channel);
     this.subscriptionQueue.push(channel);
-    // Score streams are the safety net for lifecycle recovery. Rich archives
-    // follow them, so a busy connection still gets the canonical match stream
-    // and can eventually drain incidents/stats/lineups.
-    const rank = (value:string) => value === "live-scores" || value === "live-scores:football" ? 0 :
-      /^match:\d+$/.test(value) ? 1 : value.endsWith(":incidents") ? 2 : value.endsWith(":lineups") ? 3 : 4;
-    this.subscriptionQueue.sort((a,b)=>rank(a)-rank(b));
     this.flushSubscriptionQueue();
   }
 

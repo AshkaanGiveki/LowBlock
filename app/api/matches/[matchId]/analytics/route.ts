@@ -1,3 +1,4 @@
+import { matchDetailQuality } from "@/lib/football/sportsapi/detailIntegrity";
 import { WOMENS_FIXTURE_MONGO_EXCLUSIONS } from "@/lib/football/fixtureEligibility";
 import { ObjectId } from "mongodb";
 import { NextResponse } from "next/server";
@@ -65,13 +66,14 @@ export async function GET(
   const persistedDetails = match.provider === "sportsapi"
     ? await db.collection<any>("matchDetails").findOne(
         { matchId, provider: "sportsapi" },
-        { projection: { score: 1, incidents: 1, stats: 1, lineups: 1, updatedAt: 1 } },
+        { projection: { score: 1, incidents: 1, stats: 1, lineups: 1, channelArchive: 1, updatedAt: 1 } },
       )
     : null;
   const publicScore = publicMatchScore(match, persistedDetails?.score);
   const latestElapsed = matchElapsed(match, publicScore);
   const liveDetails = persistedDetails ? {
     matchId,
+    quality: matchDetailQuality(match, persistedDetails),
     score: { ...publicScore, elapsed: latestElapsed },
     incidents: persistedDetails.incidents ?? [],
     stats: persistedDetails.stats ?? [],

@@ -1,4 +1,5 @@
-import { describe, expect, it, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+vi.mock("ws", () => ({ default: class { constructor(url: string) { return new globalThis.WebSocket(url); } } }));
 import {
   getSportsApiWsManager,
   resetSportsApiWsManager,
@@ -55,6 +56,7 @@ describe("sportsapi websocket manager", () => {
     globalThis.WebSocket = originalWebSocket;
     process.env.SPORTSAPI_API_KEY = originalKey;
     resetSportsApiWsManager();
+    vi.useRealTimers();
   });
 
   it("manages subscriptions and sends subscribe messages on open", async () => {
@@ -123,4 +125,42 @@ describe("sportsapi websocket manager", () => {
     );
     expect(ws.getStatus().activeSubscriptions).not.toContain("match:999");
   });
+  const richSocket=(channel:string)=>mockSocketInstances.findLast(socket=>socket.onmessage&&socket.sent.some((s:string)=>JSON.parse(s).channel===channel));
+  const subscribedCount=(channel:string)=>mockSocketInstances.flatMap(socket=>socket.sent).map((s:string)=>JSON.parse(s)).filter((s:any)=>s.action==="subscribe"&&s.channel===channel).length;
+  it("retries failed rich sessions beyond three attempts without freezing the score socket", async () => {
+    vi.useFakeTimers();const ws=getSportsApiWsManager();ws.subscribeToChannel("match:123:incidents");ws.connect();
+    for(let i=0;i<14;i++){
+      await vi.advanceTimersByTimeAsync(10000);
+      mockSocketInstances[0].onmessage?.({data:JSON.stringify({type:"pong"})});
+      richSocket("match:123:incidents")?.onmessage?.({data:JSON.stringify({type:"subscribed",channel:"match:123:incidents"})});
+    }
+    expect(subscribedCount("match:123:incidents")).toBeGreaterThan(4);
+    expect(ws.getStatus().activeSubscriptions).toContain("match:123:incidents");
+    expect(ws.getStatus().richConnections).toBeLessThanOrEqual(4);
+  });
+  it("refreshes rich data independently of healthy global traffic", async () => {
+    vi.useFakeTimers();const ws=getSportsApiWsManager();ws.subscribeToChannel("match:45:stats");ws.connect();await vi.advanceTimersByTimeAsync(300);
+    richSocket("match:45:stats").onmessage({data:JSON.stringify({type:"snapshot",channel:"match:45:stats",data:{statistics:[]}})});
+    for(let i=0;i<4;i++){mockSocketInstances[0].onmessage?.({data:JSON.stringify({type:"pong"})});await vi.advanceTimersByTimeAsync(30000);}
+    expect(subscribedCount("match:45:stats")).toBeGreaterThan(1);
+    expect(mockSocketInstances[0].sent.map((s:string)=>JSON.parse(s)).some((s:any)=>s.channel==="match:45:stats")).toBe(false);
+  });
+  it("deduplicates recovery requests and preserves a subscription adopted by the worker", async () => {
+    vi.useFakeTimers();const ws=getSportsApiWsManager();
+    const first=ws.requestSnapshot("match:77:incidents");expect(ws.requestSnapshot("match:77:incidents")).toBe(first);
+    await vi.advanceTimersByTimeAsync(300);ws.subscribeToChannel("match:77:incidents");
+    richSocket("match:77:incidents").onmessage({data:JSON.stringify({type:"snapshot",channel:"match:77:incidents",data:{incidents:[]},timestamp:Date.now()})});
+    expect(await first).toMatchObject({data:{incidents:[]}});expect(ws.getStatus().activeSubscriptions).toContain("match:77:incidents");
+    const temporary=ws.requestSnapshot("match:88:stats",100);await vi.advanceTimersByTimeAsync(101);
+    expect(await temporary).toBeNull();expect(ws.getStatus().activeSubscriptions).not.toContain("match:88:stats");
+  });
+  it("restores every paced subscription after reconnect", async () => {
+    vi.useFakeTimers();const ws=getSportsApiWsManager();
+    for(let i=0;i<100;i++)ws.subscribeToChannel(`match:${i}`);
+    ws.connect();await vi.advanceTimersByTimeAsync(16000);expect(mockSocketInstances[0].sent.filter((s:string)=>JSON.parse(s).action==="subscribe")).toHaveLength(100);
+    mockSocketInstances[0].close();await vi.advanceTimersByTimeAsync(60000);
+    expect(mockSocketInstances.length).toBeGreaterThan(1);
+    expect(new Set(mockSocketInstances.at(-1).sent.map((s:string)=>JSON.parse(s)).filter((s:any)=>s.action==="subscribe").map((s:any)=>s.channel)).size).toBe(100);
+  });
+
 });

@@ -1,0 +1,53 @@
+import type { LiveIncident } from "./matchMonitor";
+
+const number = (value: unknown): number | null => {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 ? n : null;
+};
+const person = (p: any): string | undefined => typeof p === "string" ? p : p?.name ?? p?.shortName;
+
+/** Return null for an invalid envelope, [] for an explicitly empty snapshot. */
+export function normalizeIncidents(payload: any): LiveIncident[] | null {
+  let root = payload;
+  for (let i = 0; i < 4 && root && !Array.isArray(root) && !Array.isArray(root.incidents); i++) root = root.data;
+  const list = Array.isArray(root) ? root : root?.incidents;
+  if (!Array.isArray(list) || list.length > 1000) return null;
+  const result: LiveIncident[] = [];
+  for (const raw of list) {
+    if (!raw || typeof raw.incidentType !== "string") return null;
+    if (raw.rescinded === true || raw.isRescinded === true) continue;
+    const kind = raw.incidentType.toLowerCase();
+    const shootout = Boolean(raw.isPenaltyShootout || /shootout/i.test(kind + " " + (raw.period ?? "") + " " + (raw.incidentClass ?? "")));
+    const time = number(raw.time) ?? (kind === "period" && Number(raw.time) === -1 ? 0 : null);
+    if (time === null) return null;
+    const type: LiveIncident["type"] = kind === "goal" ? "goal" : kind.includes("card") ? "card" : kind.includes("substitution") ? "substitution" : kind === "period" ? "period" : kind.startsWith("var") ? "var" : kind.includes("injury") ? "injury_time" : "other";
+    const cardClass = String(raw.incidentClass ?? "").toLowerCase();
+    const home = number(raw.homeScore), away = number(raw.awayScore);
+    result.push({
+      id: String(raw.id ?? [raw.incidentType, time, raw.addedTime ?? 0, raw.isHome, raw.player?.id ?? person(raw.player) ?? "", raw.playerIn?.id ?? "", raw.playerOut?.id ?? "", raw.text ?? ""].join(":")),
+      type, time, addedTime: (number(raw.addedTime) ?? 0) <= 45 ? number(raw.addedTime) : null, isHome: typeof raw.isHome === "boolean" ? raw.isHome : undefined,
+      playerId: number(raw.player?.id) ?? undefined, playerInId: number(raw.playerIn?.id) ?? undefined, playerOutId: number(raw.playerOut?.id) ?? undefined,
+      assistId: number(raw.assist1?.id ?? raw.assist?.id) ?? undefined,
+      playerName: person(raw.player), playerInName: person(raw.playerIn), playerOutName: person(raw.playerOut),
+      assistName: person(raw.assist1 ?? raw.assist ?? raw.assists?.[0] ?? raw.assistPlayer),
+      cardType: type === "card" ? cardClass === "red" ? "red" : ["yellowred", "secondyellow"].includes(cardClass) ? "yellow_red" : "yellow" : undefined,
+      score: home !== null && away !== null ? { home, away } : undefined,
+      detail: raw.text ?? raw.incidentClass ?? raw.description, isPenaltyShootout: shootout, raw,
+    });
+  }
+  return [...new Map(result.map(event => [event.id, event])).values()].sort((a, b) => a.time - b.time || (a.addedTime ?? 0) - (b.addedTime ?? 0));
+}
+
+/** Stable provider IDs avoid missing icons when abbreviated names differ. */
+export function incidentPlayerRole(incident: LiveIncident, player: { id?: number; name?: string; shortName?: string }): "player" | "in" | "out" | "assist" | null {
+  for (const [role, id, name] of [
+    ["player", incident.playerId ?? (incident.raw as any)?.player?.id, incident.playerName],
+    ["in", incident.playerInId ?? (incident.raw as any)?.playerIn?.id, incident.playerInName],
+    ["out", incident.playerOutId ?? (incident.raw as any)?.playerOut?.id, incident.playerOutName],
+    ["assist", incident.assistId ?? (incident.raw as any)?.assist1?.id, incident.assistName],
+  ] as const) {
+    if (id != null && player.id != null ? String(id) === String(player.id) : Boolean(name && [player.name, player.shortName].includes(name))) return role;
+  }
+  return null;
+}
