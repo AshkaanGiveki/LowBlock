@@ -163,4 +163,16 @@ describe("sportsapi websocket manager", () => {
     expect(new Set(mockSocketInstances.at(-1).sent.map((s:string)=>JSON.parse(s)).filter((s:any)=>s.action==="subscribe").map((s:any)=>s.channel)).size).toBe(100);
   });
 
+  it("gives live incidents priority over unavailable future lineup previews", async () => {
+    vi.useFakeTimers(); const ws=getSportsApiWsManager();
+    for(let i=0;i<160;i++)ws.subscribeToChannel(`match:${1000+i}:lineups`);
+    ws.subscribeToChannel("match:999:incidents");ws.setChannelLive("match:999:incidents",true);ws.connect();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(subscribedCount("match:999:incidents")).toBe(1);
+    richSocket("match:999:incidents").onmessage({data:JSON.stringify({type:"snapshot",channel:"match:999:incidents",data:{incidents:[]}})});
+    await vi.advanceTimersByTimeAsync(19000);
+    expect(subscribedCount("match:999:incidents")).toBeGreaterThan(1);
+    expect(ws.getStatus().richConnections).toBeLessThanOrEqual(4);
+  });
+
 });

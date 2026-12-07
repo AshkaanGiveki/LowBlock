@@ -266,7 +266,7 @@ export class SportsApiWebSocketManager {
     const apiKey = env.SPORTSAPI_API_KEY || process.env.SPORTSAPI_API_KEY; if (!apiKey) return;
     const now = Date.now();
     const due = [...this.activeSubscriptions].filter(channel => this.isRich(channel) && !this.richSessions.has(channel) && (this.richNextAt.get(channel) ?? 0) <= now)
-      .sort((a,b) => Number(this.snapshotRequests.has(b)) - Number(this.snapshotRequests.has(a)) || (this.richNextAt.get(a) ?? 0) - (this.richNextAt.get(b) ?? 0));
+      .sort((a,b) => Number(this.snapshotRequests.has(b)) - Number(this.snapshotRequests.has(a)) || Number(this.health.get(b)?.live === true) - Number(this.health.get(a)?.live === true) || (this.richNextAt.get(a) ?? 0) - (this.richNextAt.get(b) ?? 0));
     for (const channel of due) {
       if (this.richSessions.size >= 4) break;
       const endpoint = new URL(env.SPORTSAPI_WS_URL); endpoint.searchParams.set("x-api-key", apiKey);
