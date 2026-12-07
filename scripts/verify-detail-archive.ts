@@ -49,6 +49,11 @@ async function main() {
   assert.equal(JSON.stringify(await db.collection("matches").findOne(identity)),original);
   assert.equal(await db.collection("matchDetails").countDocuments({provider:"sportsapi",matchId:id}),1);
   manager.requestSnapshot=originalRequest;
+  // The following canary uses the same isolated DB; remove this synthetic
+  // fixture, which deliberately lacks normal provider team metadata.
+  await db.collection("matches").deleteOne(identity);
+  await db.collection("matchDetails").deleteMany({provider:"sportsapi",matchId:{$in:[id,id+"1"]}});
+  await db.collection<any>("matchDetailRecovery").deleteOne({_id:"sportsapi:"+id});
   console.log("Real MongoDB archive CAS races, stale snapshots, VAR removal, durable recovery/backoff, follow-up audit and canonical-result isolation passed");
 }
 main().catch(error=>{console.error(error);process.exitCode=1}).finally(closeMongo);
