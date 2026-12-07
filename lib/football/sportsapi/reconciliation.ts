@@ -60,8 +60,11 @@ export async function reconcileSportsApiResults(now = new Date()) {
   const leases = db.collection<any>("lowblockWorkerLeases");
   const key = "rest-fixture-reconciliation";
   await leases.updateOne({ _id: key }, { $setOnInsert: { expiresAt: new Date(0) } }, { upsert: true });
+  // The worker ticks once per minute. Keep the lease just beyond one tick so
+  // a concurrent worker cannot duplicate work, without turning a transient
+  // incident backlog into a five-minute-per-batch queue.
   const lease = await leases.findOneAndUpdate({ _id: key, expiresAt: { $lte: now } },
-    { $set: { owner, expiresAt: new Date(now.getTime() + 5 * MINUTE) } }, { returnDocument: "after" });
+    { $set: { owner, expiresAt: new Date(now.getTime() + MINUTE) } }, { returnDocument: "after" });
   if (lease?.owner !== owner) return { skipped: "leased" };
   try {
     // No age cutoff: an unresolved row stays in the repair queue until REST
@@ -127,6 +130,6 @@ export async function reconcileSportsApiResults(now = new Date()) {
     return { enabled: true, target: target?.providerMatchId ?? null, updated, pending: pending.length, incidentRepairs };
   } finally {
     // Independent of worker loop frequency and process restarts.
-    await leases.updateOne({ _id: key, owner }, { $set: { expiresAt: new Date(Date.now() + 5 * MINUTE) } });
+    await leases.updateOne({ _id: key, owner }, { $set: { expiresAt: new Date(Date.now() + MINUTE) } });
   }
 }
