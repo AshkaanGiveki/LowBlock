@@ -6,8 +6,51 @@ import { flushFinishedMatchScoring } from "./scoringBatch";
 import { invalidateCompetitionCaches } from "@/lib/domain/cache";
 import { nextRestResultCheck } from "./authority";
 import { randomUUID } from "node:crypto";
+import { getMatchMonitorService } from "./matchMonitor";
 
 const MINUTE = 60_000;
+
+/**
+ * Repair only finished fixtures whose persisted incident archive cannot
+ * explain the authoritative final score. This is intentionally bounded so a
+ * provider outage or a large historical backlog cannot consume the daily
+ * request reserve.
+ */
+async function repairMissingIncidents(db: any, now: Date): Promise<number> {
+  const from = new Date(now.getTime() - 7 * 24 * 60 * MINUTE);
+  const fixtures = await db.collection("matches").find({
+    provider: "sportsapi", duplicateOf: { $exists: false }, rawApiResponse: { $exists: true },
+    status: "FINISHED", kickoffAt: { $gte: from, $lte: now },
+  }).project({ providerMatchId: 1, homeGoals: 1, awayGoals: 1 }).sort({ kickoffAt: -1 }).limit(500).toArray();
+  if (!fixtures.length) return 0;
+  const ids = fixtures.map((row: any) => String(row.providerMatchId));
+  const details = await db.collection("matchDetails").find(
+    { provider: "sportsapi", matchId: { $in: ids } },
+    { projection: { matchId: 1, incidents: 1 } },
+  ).toArray();
+  const byId = new Map((details as any[]).map((row: any) => [String(row.matchId), row]));
+  const targets = fixtures.filter((fixture: any) => {
+    const incidents = byId.get(String(fixture.providerMatchId))?.incidents;
+    const goals = Array.isArray(incidents)
+      ? incidents.filter((event: any) => String(event?.type ?? event?.incidentType ?? "").toLowerCase().includes("goal")).length
+      : 0;
+    return goals < (Number(fixture.homeGoals) || 0) + (Number(fixture.awayGoals) || 0);
+  }).slice(0, 4);
+  if (!targets.length) return 0;
+  const monitor = getMatchMonitorService();
+  let repaired = 0;
+  for (const fixture of targets) {
+    const id = String(fixture.providerMatchId);
+    const response: any = await fetchSportsApi(`/api/match/${id}/incidents`);
+    const incidents = response.incidents ?? response.data?.incidents ?? response.events ?? response.data?.events ?? (Array.isArray(response.data) ? response.data : []);
+    if (!Array.isArray(incidents) || !incidents.length) continue;
+    monitor.handleWsMessage(`match:${id}:incidents`, {
+      type: "snapshot", channel: `match:${id}:incidents`, data: { incidents }, __lowblockRecovery: true,
+    });
+    repaired++;
+  }
+  return repaired;
+}
 
 /** Worker-owned REST reconciliation; independent of socket traffic/ownership. */
 export async function reconcileSportsApiResults(now = new Date()) {
@@ -76,8 +119,12 @@ export async function reconcileSportsApiResults(now = new Date()) {
     if (pending.length) await db.collection<any>("liveFinishedScoringQueue").bulkWrite(pending.map((match) => ({ updateOne: {
       filter: { _id: match.providerMatchId }, update: { $set: { matchId: match.providerMatchId, revision: match.resultFingerprint, updatedAt: now } }, upsert: true,
     } })), { ordered: false });
+    const incidentRepairs = await repairMissingIncidents(db, now).catch((error) => {
+      console.error("[SportsAPI] Incident archive repair failed:", error);
+      return 0;
+    });
     await flushFinishedMatchScoring();
-    return { enabled: true, target: target?.providerMatchId ?? null, updated, pending: pending.length };
+    return { enabled: true, target: target?.providerMatchId ?? null, updated, pending: pending.length, incidentRepairs };
   } finally {
     // Independent of worker loop frequency and process restarts.
     await leases.updateOne({ _id: key, owner }, { $set: { expiresAt: new Date(Date.now() + 5 * MINUTE) } });

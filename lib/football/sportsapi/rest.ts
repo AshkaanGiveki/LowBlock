@@ -182,7 +182,10 @@ export async function fetchSportsApi<T>(
 
   // Every caller, including external hosted-sync reservations, uses the same
   // database counter before a provider request. Never make an unreserved call.
-  const core = /\/(schedule\/|match\/\d+$|events\/last\/|today$)/.test(path);
+  // Incident repair is authoritative for a finished match whose WebSocket
+  // archive was incomplete. Treat this narrow endpoint as core recovery work;
+  // all other rich/optional endpoints still yield to the reserved quota.
+  const core = /\/(schedule\/|match\/\d+(?:\/incidents)?$|events\/last\/|today$)/.test(path);
   if (!core) {
     const quota = await getSportsApiQuota();
     if ((quota.remaining ?? 0) <= 40) return { success: false, error: { code: 429, message: "REST budget reserved for fixture discovery and final results" } };
