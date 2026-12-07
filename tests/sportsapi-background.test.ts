@@ -318,7 +318,7 @@ describe("sportsapi match monitor and background handlers", () => {
   });
   it("keeps extra time live until the AET marker rather than the normal-time FT marker", () => {
     const monitor=getMatchMonitorService(),id="99024";monitor.subscribeMatchChannels(id);
-    monitor.handleWsMessage("live-scores",{event:{id,status:{type:"inprogress",code:41},"time.minute":105,homeScore:1,awayScore:1}});
+    monitor.handleWsMessage("live-scores",{event:{id,status:{type:"inprogress",description:"Extra time"},"time.minute":105,homeScore:1,awayScore:1}});
     const events=[{incidentType:"period",time:90,text:"FT"},{id:1,incidentType:"goal",time:105,isHome:true,homeScore:2,awayScore:1}];
     monitor.handleWsMessage(`match:${id}:incidents`,{type:"snapshot",data:{incidents:events}});
     expect(monitor.getSnapshot(id).score).toMatchObject({status:"LIVE",home:2,away:1});

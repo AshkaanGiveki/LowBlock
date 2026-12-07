@@ -213,7 +213,7 @@ function reconcileScoreFromIncidents(snapshot: LiveMatchSnapshot, incidents: Liv
     .map((incident) => String(incident.detail || "").toLowerCase());
   const latest=periodDetails.at(-1)??"";
   const latestRegulationMinute = Math.max(0, ...incidents.filter(e => !e.isPenaltyShootout).map(e => e.time));
-  const extraTimeUnderway = ["32", "41", "42", "43", "50"].includes(snapshot.score.clockPeriod ?? "");
+  const extraTimeUnderway = ["32", "41", "42", "43", "50"].includes(snapshot.score.clockPeriod ?? "") || /EXTRA|PENALT|SHOOTOUT/i.test(snapshot.score.clockPeriod ?? "");
   const secondHalfStarted = latestRegulationMinute > 45 || (snapshot.score.providerMinute ?? 0) > 45 ||
     (snapshot.score.elapsed ?? 0) > 45 || snapshot.score.clockPeriod === "second-half" || extraTimeUnderway;
   if (/^(ht|halftime|half time)$/.test(latest) && !secondHalfStarted && snapshot.score.status !== "FINISHED") {
