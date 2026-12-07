@@ -102,8 +102,18 @@ export class SportsApiWebSocketManager {
           if (this.ws !== null && this.ws.readyState === 1) {
             if(Date.now()-this.lastFrameAt>90000){this.cleanup();this.scheduleReconnect();return}
             this.ws.send(JSON.stringify({ action: "ping", channel:"live-scores" }));
-            // Retry unacknowledged subscriptions, not quiet acknowledged data streams.
-            for(const [channel,h] of this.health)if(!h.ackAt&&Date.now()-h.lastRetryAt>60000&&h.errors<3){h.lastRetryAt=Date.now();h.errors++;this.enqueueSubscription(channel)}
+            // Retry unacknowledged subscriptions forever. A transient provider
+            // rejection must never become a permanent dead channel after three
+            // attempts (the old cap left live matches frozen indefinitely).
+            const now = Date.now();
+            for(const [channel,h] of this.health){
+              const retryAfter = Math.min(60_000, 10_000 * Math.pow(2, Math.min(h.errors, 2)));
+              if(!h.ackAt && now-h.lastRetryAt>retryAfter){
+                h.lastRetryAt=now;
+                h.errors++;
+                this.enqueueSubscription(channel);
+              }
+            }
           }
         }, 30000);
         this.pingInterval.unref?.();
@@ -119,7 +129,10 @@ export class SportsApiWebSocketManager {
           if(kind==="welcome"){this.natsConnected=typeof payload.natsConnected==="boolean"?payload.natsConnected:null;return}
           const h=this.health.get(channel)??(channel==="live-scores:football"?this.health.get("live-scores"):undefined);
           if(kind==="subscribed"){if(h){h.ackAt=Date.now();h.errors=0}return}
-          if(kind==="error"||payload.error||payload.data?.error||payload.data?.data?.error){if(h)h.errors++;return}
+          if(kind==="error"||payload.error||payload.data?.error||payload.data?.data?.error){
+            if(h){h.errors++;h.lastRetryAt=Date.now();this.enqueueSubscription(channel)}
+            return;
+          }
           if(["pong","unsubscribed"].includes(kind))return;
           if(h)h.lastDataAt=Date.now();
           for (const listener of this.listeners) {
@@ -182,6 +195,12 @@ export class SportsApiWebSocketManager {
     if(!this.activeSubscriptions.has(channel)||this.queuedSubscriptions.has(channel))return;
     this.queuedSubscriptions.add(channel);
     this.subscriptionQueue.push(channel);
+    // Score streams are the safety net for lifecycle recovery. Rich archives
+    // follow them, so a busy connection still gets the canonical match stream
+    // and can eventually drain incidents/stats/lineups.
+    const rank = (value:string) => value === "live-scores" || value === "live-scores:football" ? 0 :
+      /^match:\d+$/.test(value) ? 1 : value.endsWith(":incidents") ? 2 : value.endsWith(":lineups") ? 3 : 4;
+    this.subscriptionQueue.sort((a,b)=>rank(a)-rank(b));
     this.flushSubscriptionQueue();
   }
 
