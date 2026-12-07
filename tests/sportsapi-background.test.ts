@@ -297,4 +297,33 @@ describe("sportsapi match monitor and background handlers", () => {
     expect(monitor.getSnapshot(id).score.elapsed).toBe(57);
   });
 
+  it("does not let historical HT markers overwrite a confirmed second half", () => {
+    const monitor=getMatchMonitorService(),id="99021";monitor.subscribeMatchChannels(id);
+    monitor.handleWsMessage("live-scores",{event:{id,status:{type:"inprogress",code:7,description:"2nd half"},"time.minute":60,homeScore:1,awayScore:0}});
+    monitor.handleWsMessage(`match:${id}:incidents`,{type:"snapshot",data:{incidents:[{incidentType:"period",time:45,text:"HT"}]}});
+    expect(monitor.getSnapshot(id).score).toMatchObject({status:"LIVE",elapsed:60,clockPeriod:"second-half"});
+  });
+  it("recovers the second half from an incident if its phase frame was missed", () => {
+    const monitor=getMatchMonitorService(),id="99022";monitor.subscribeMatchChannels(id);
+    monitor.handleWsMessage(`match:${id}:incidents`,{type:"snapshot",data:{incidents:[{incidentType:"period",time:45,text:"HT"}]}});
+    expect(monitor.getSnapshot(id).score.status).toBe("HALFTIME");
+    monitor.handleWsMessage(`match:${id}:incidents`,{type:"snapshot",data:{incidents:[{incidentType:"period",time:45,text:"HT"},{id:1,incidentType:"goal",time:61,isHome:true,homeScore:1,awayScore:0}]}});
+    expect(monitor.getSnapshot(id).score).toMatchObject({status:"LIVE",elapsed:61,home:1,away:0});
+  });
+  it("rejects older score changes replayed during a stream handoff", () => {
+    const monitor=getMatchMonitorService(),id="99023";monitor.subscribeMatchChannels(id);
+    monitor.handleWsMessage("live-scores",{event:{id,status:{type:"inprogress",code:7},"time.minute":65,homeScore:2,awayScore:1,changes:{changeTimestamp:2000}}});
+    monitor.handleWsMessage("live-scores",{event:{id,status:{type:"inprogress",code:31},"time.minute":45,homeScore:1,awayScore:1,changes:{changeTimestamp:1000}}});
+    expect(monitor.getSnapshot(id).score).toMatchObject({status:"LIVE",elapsed:65,home:2,away:1});
+  });
+  it("keeps extra time live until the AET marker rather than the normal-time FT marker", () => {
+    const monitor=getMatchMonitorService(),id="99024";monitor.subscribeMatchChannels(id);
+    monitor.handleWsMessage("live-scores",{event:{id,status:{type:"inprogress",code:41},"time.minute":105,homeScore:1,awayScore:1}});
+    const events=[{incidentType:"period",time:90,text:"FT"},{id:1,incidentType:"goal",time:105,isHome:true,homeScore:2,awayScore:1}];
+    monitor.handleWsMessage(`match:${id}:incidents`,{type:"snapshot",data:{incidents:events}});
+    expect(monitor.getSnapshot(id).score).toMatchObject({status:"LIVE",home:2,away:1});
+    monitor.handleWsMessage(`match:${id}:incidents`,{type:"snapshot",data:{incidents:[...events,{incidentType:"period",time:120,text:"AET"}]}});
+    expect(monitor.getSnapshot(id).score.status).toBe("FINISHED");
+  });
+
 });

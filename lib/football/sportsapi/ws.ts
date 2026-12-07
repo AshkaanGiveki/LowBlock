@@ -14,6 +14,9 @@ export class SportsApiWebSocketManager {
   private manualDisconnect = false;
   private lastFrameAt=0;
   private connectedSince: Date | null = null;
+  private pendingScoreSocket: WebSocket | null = null;
+  private scoreRotationTimer: ReturnType<typeof setTimeout> | null = null;
+  private scoreRotations = 0;
   private connectTimer:ReturnType<typeof setTimeout>|null=null;
   private reconnectTimer:ReturnType<typeof setTimeout>|null=null;
   private health=new Map<string,{ackAt:number|null,lastDataAt:number|null,lastRetryAt:number,errors:number,live?:boolean}>();
@@ -31,13 +34,15 @@ export class SportsApiWebSocketManager {
   private richPump: ReturnType<typeof setInterval> | null = null;
   private isRich(channel: string) { return /^match:\d+:(incidents|stats|lineups)$/.test(channel); }
   private richCadence(channel: string) { return channel.endsWith(":incidents") ? 15_000 : channel.endsWith(":stats") ? 30_000 : 60_000; }
-  constructor() {}
+  constructor(private readonly scoreSessionMs = 20_000) {}
 
   public getStatus() {
     return {
       connected: this.ws !== null && this.ws.readyState === 1,
       transport: "isolated-rich-snapshots",
       connectedSince: this.connectedSince,
+      scoreRotations: this.scoreRotations,
+      scoreHandoffPending: this.pendingScoreSocket !== null,
       scoreSubscriptions: [...this.activeSubscriptions].filter(channel => !this.isRich(channel)),
       richConnections: this.richSessions.size,
       activeSubscriptions: Array.from(this.activeSubscriptions),
@@ -139,79 +144,100 @@ export class SportsApiWebSocketManager {
     }
   }
 
-  public connect() {
+  public connect() { this.openScoreSocket(false); }
+
+  private retireSocket(socket: WebSocket) {
+    socket.onopen = null; socket.onmessage = null; socket.onclose = null; socket.onerror = () => {};
+    try { socket.close(); } catch { /* already closed */ }
+  }
+
+  private scheduleScoreRotation(delay = this.scoreSessionMs) {
+    if (this.scoreRotationTimer) clearTimeout(this.scoreRotationTimer);
+    this.scoreRotationTimer = setTimeout(() => { this.scoreRotationTimer = null; this.openScoreSocket(true); }, delay);
+    this.scoreRotationTimer.unref?.();
+  }
+
+  private activateScoreSocket(socket: WebSocket, replacing: boolean) {
+    const previous = this.ws;
+    this.ws = socket; this.pendingScoreSocket = null; this.isConnecting = false;
+    if (this.connectTimer) clearTimeout(this.connectTimer); this.connectTimer = null;
+    if (this.pingInterval) clearInterval(this.pingInterval);
+    if (this.subscriptionTimer) clearTimeout(this.subscriptionTimer); this.subscriptionTimer = null;
+    this.subscriptionQueue = []; this.queuedSubscriptions.clear();
+    this.connectedSince = new Date(); this.lastFrameAt = Date.now(); this.reconnectAttempts = 0;
+    this.health.set("live-scores", { ackAt: replacing ? Date.now() : null, lastDataAt: null, lastRetryAt: Date.now(), errors: 0 });
+    if (replacing) this.scoreRotations++;
+    else {
+      for (const channel of this.activeSubscriptions) if (this.isRich(channel)) this.richNextAt.set(channel, 0);
+      this.enqueueSubscription("live-scores");
+    }
+    // Switch only after the replacement acknowledges. Old buffered packets
+    // cannot race with the new stream after this point.
+    if (previous && previous !== socket) this.retireSocket(previous);
+    this.pingInterval = setInterval(() => {
+      if (this.ws !== socket || socket.readyState !== 1) return;
+      if (Date.now() - this.lastFrameAt > 90_000) { this.cleanup(); this.scheduleReconnect(); return; }
+      socket.send(JSON.stringify({ action: "ping", channel: "live-scores" }));
+      this.checkChannelHealth();
+    }, 10_000); this.pingInterval.unref?.();
+    this.scheduleScoreRotation();
+  }
+
+  /** Upstream score sessions stop processing input after roughly 30s.
+   * Acknowledge a replacement before retiring the existing stream. */
+  private openScoreSocket(replacing: boolean) {
     if (!isSportsApiRealtimeEnabled()) return;
-    const apiKey = env.SPORTSAPI_API_KEY || process.env.SPORTSAPI_API_KEY;
-    if (!apiKey) return;
+    const apiKey = env.SPORTSAPI_API_KEY || process.env.SPORTSAPI_API_KEY; if (!apiKey) return;
     this.startRichPump();
-    if ((this.ws !== null && this.ws.readyState === 1) || this.isConnecting) return;
-
-    this.manualDisconnect = false;
-    this.isConnecting = true;
-
-    const endpoint=new URL(env.SPORTSAPI_WS_URL); endpoint.searchParams.set("x-api-key",apiKey);
-    const url=endpoint.toString();
-
+    if (this.isConnecting || (!replacing && this.ws?.readyState === 1)) return;
+    this.manualDisconnect = false; this.isConnecting = true;
+    this.activeSubscriptions.add("live-scores"); this.regularSubscriptions.add("live-scores");
+    const endpoint = new URL(env.SPORTSAPI_WS_URL); endpoint.searchParams.set("x-api-key", apiKey);
     try {
-      // Use the Node transport with automatic protocol ping/pong handling.
-      // Its browser-compatible event properties match this manager's interface.
-      this.ws = new NodeWebSocket(url) as unknown as WebSocket;
-      const socket=this.ws;
-      this.connectTimer=setTimeout(()=>{if(this.ws===socket&&socket.readyState===0){this.cleanup();this.scheduleReconnect()}},15000);
-      this.connectTimer.unref?.();
-
-      this.ws.onopen = () => {
-        if (!isSportsApiRealtimeEnabled()) { this.disconnect(); return; }
-        if (this.ws !== socket) return;
-        this.isConnecting = false;
-        this.subscriptionQueue = []; this.queuedSubscriptions.clear();
-        if(this.connectTimer)clearTimeout(this.connectTimer);this.connectTimer=null;
-        this.lastFrameAt=Date.now(); this.connectedSince = new Date();
-        this.reconnectAttempts = 0;
-
-        // Restore subscriptions
-        for (const channel of this.activeSubscriptions) {
-          if (this.ws !== null && this.ws.readyState === 1) {
-            this.health.set(channel,{ackAt:null,lastDataAt:null,lastRetryAt:Date.now(),errors:0,live:this.health.get(channel)?.live});
-            if (this.isRich(channel)) this.richNextAt.set(channel, 0);
-            else this.enqueueSubscription(channel);
-          }
-        }
-        this.flushSubscriptionQueue();
-
-        // Setup ping every 30s to keep connection alive
-        if (this.pingInterval) clearInterval(this.pingInterval);
-        this.pingInterval = setInterval(() => {
-          if (this.ws !== null && this.ws.readyState === 1) {
-            if(Date.now()-this.lastFrameAt>90000){this.cleanup();this.scheduleReconnect();return}
-            this.ws.send(JSON.stringify({ action: "ping", channel:"live-scores" }));
-            this.checkChannelHealth();
-          }
-        }, 30000);
-        this.pingInterval.unref?.();
+      const socket = new NodeWebSocket(endpoint.toString()) as unknown as WebSocket;
+      const hasPrevious = replacing && this.ws?.readyState === 1;
+      if (hasPrevious) this.pendingScoreSocket = socket; else this.ws = socket;
+      const failPending = () => {
+        if (this.pendingScoreSocket !== socket) return;
+        this.pendingScoreSocket = null; this.isConnecting = false;
+        if (this.connectTimer) clearTimeout(this.connectTimer); this.connectTimer = null;
+        this.retireSocket(socket); if (!this.manualDisconnect) this.scheduleScoreRotation(1000);
       };
-
-      this.ws.onmessage = (event) => {
+      this.connectTimer = setTimeout(() => {
+        if (this.pendingScoreSocket === socket) failPending();
+        else if (this.ws === socket && socket.readyState === 0) { this.cleanup(); this.scheduleReconnect(); }
+      }, 15_000); this.connectTimer.unref?.();
+      socket.onopen = () => {
+        if (!isSportsApiRealtimeEnabled()) { this.disconnect(); return; }
+        if (this.pendingScoreSocket === socket) socket.send(JSON.stringify({ action: "subscribe", channel: "live-scores" }));
+        else if (this.ws === socket) this.activateScoreSocket(socket, false);
+      };
+      socket.onmessage = event => {
+        if (this.pendingScoreSocket === socket) {
+          try {
+            const payload = JSON.parse(String(event.data));
+            const channel = payload.channel ?? payload.data?.channel;
+            if (["subscribed", "snapshot", "update"].includes(payload.type) && ["live-scores", "live-scores:football"].includes(channel)) {
+              this.activateScoreSocket(socket, true);
+            } else if (payload.type === "error" || payload.error) { failPending(); return; }
+            else return;
+          } catch { return; }
+        }
         if (this.ws === socket) this.acceptFrame(event.data);
       };
-
-      this.ws.onclose = () => {
+      socket.onclose = () => {
+        if (this.pendingScoreSocket === socket) { failPending(); return; }
         if (this.ws !== socket) return;
-        this.cleanup();
-        if (!this.manualDisconnect) {
-          this.scheduleReconnect();
-        }
+        if (this.pendingScoreSocket) { this.ws = null; return; }
+        this.cleanup(); if (!this.manualDisconnect) this.scheduleReconnect();
       };
-
-      this.ws.onerror = (err) => {
-        if (this.ws !== socket) return;
-        console.warn("[SportsAPI WS] Transport error");
-        this.ws?.close();
+      socket.onerror = () => {
+        if (this.pendingScoreSocket === socket) failPending();
+        else if (this.ws === socket) socket.close();
       };
-    } catch (err) {
-      console.warn("[SportsAPI WS] Connection initialization failed");
+    } catch {
       this.isConnecting = false;
-      this.scheduleReconnect();
+      if (replacing) this.scheduleScoreRotation(1000); else this.scheduleReconnect();
     }
   }
 
@@ -294,6 +320,8 @@ export class SportsApiWebSocketManager {
 
   private cleanup() {
     this.isConnecting = false;
+    if (this.scoreRotationTimer) clearTimeout(this.scoreRotationTimer); this.scoreRotationTimer = null;
+    if (this.pendingScoreSocket) { const pending = this.pendingScoreSocket; this.pendingScoreSocket = null; this.retireSocket(pending); }
     if(this.connectTimer)clearTimeout(this.connectTimer);this.connectTimer=null;
     if(this.reconnectTimer)clearTimeout(this.reconnectTimer);this.reconnectTimer=null;
     if (this.pingInterval) {

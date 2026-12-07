@@ -8,10 +8,11 @@ import {
 describe("sportsapi websocket manager", () => {
   let originalWebSocket: any;
   let mockSocketInstances: any[] = [];
+  let acknowledgementDelay = 0;
   const originalKey = process.env.SPORTSAPI_API_KEY;
 
   beforeEach(() => {
-    mockSocketInstances = [];
+    mockSocketInstances = []; acknowledgementDelay = 0;
     originalWebSocket = globalThis.WebSocket;
     process.env.SPORTSAPI_API_KEY = "test_sportsapi_key";
     resetSportsApiWsManager();
@@ -41,6 +42,7 @@ describe("sportsapi websocket manager", () => {
 
       send(data: string) {
         this.sent.push(data);
+        const frame=JSON.parse(data);if(frame.action==="subscribe")setTimeout(()=>this.onmessage?.({data:JSON.stringify({type:"subscribed",channel:frame.channel})}),acknowledgementDelay);
       }
 
       close() {
@@ -171,6 +173,22 @@ describe("sportsapi websocket manager", () => {
     await vi.advanceTimersByTimeAsync(19000);
     expect(subscribedCount("match:999:incidents")).toBeGreaterThan(1);
     expect(ws.getStatus().richConnections).toBeLessThanOrEqual(4);
+  });
+
+  it("keeps the previous score stream open until its replacement acknowledges", async () => {
+    vi.useFakeTimers();const ws=getSportsApiWsManager();ws.connect();await vi.advanceTimersByTimeAsync(20);
+    const previous=mockSocketInstances[0],first=ws.getStatus().connectedSince;
+    acknowledgementDelay=1000;await vi.advanceTimersByTimeAsync(20020);
+    expect(previous.readyState).toBe(1);expect(ws.getStatus().connectedSince).toEqual(first);expect(ws.getStatus().scoreHandoffPending).toBe(true);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(previous.readyState).toBe(3);expect(ws.getStatus().scoreRotations).toBe(1);expect(ws.getStatus().connected).toBe(true);
+  });
+
+  it("retains the old score stream if a replacement never acknowledges", async () => {
+    vi.useFakeTimers();const ws=getSportsApiWsManager();ws.connect();await vi.advanceTimersByTimeAsync(20);
+    const previous=mockSocketInstances[0];acknowledgementDelay=20_000;
+    await vi.advanceTimersByTimeAsync(36_000);
+    expect(previous.readyState).toBe(1);expect(ws.getStatus().scoreRotations).toBe(0);expect(ws.getStatus().connected).toBe(true);
   });
 
 });

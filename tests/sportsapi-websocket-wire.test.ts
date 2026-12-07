@@ -23,6 +23,7 @@ describe("Node WebSocket transport on a real socket",()=>{
       if(richSubscribed)return;
       const command=JSON.parse(String(message));commands.push(command.action);
       if(command.action==="subscribe"){
+        if(command.channel==="live-scores"){socket.send(JSON.stringify({type:"subscribed",channel:"live-scores"}));return;}
         richSubscribed=command.channel.includes(":incidents");
         const frame=JSON.stringify({...JSON.parse(large),channel:command.channel,timestamp:Date.now()});
         // Exercise the extended-length and continuation frame paths.
@@ -37,6 +38,19 @@ describe("Node WebSocket transport on a real socket",()=>{
     for(const socket of server.clients)socket.terminate();await until(()=>received.length>=12);
     expect(connections).toBeGreaterThanOrEqual(13);expect(peakConnections).toBeLessThanOrEqual(6);
     expect(new Set(received).size).toBe(6);expect(manager.getStatus().connected).toBe(true);
-    expect(manager.getStatus().channels.every(c=>c.lastDataAt!=null)).toBe(true);
+    expect(manager.getStatus().channels.filter(c=>c.channel!=="live-scores").every(c=>c.lastDataAt!=null)).toBe(true);
   });
+  it("rotates a score stream without waiting for a stalled command loop", async () => {
+    manager.disconnect();manager=new SportsApiWebSocketManager(150);
+    let opened=0,peak=0;const received:number[]=[];
+    server.on("connection",socket=>{const n=++opened;peak=Math.max(peak,server.clients.size);let subscribed=false;
+      socket.on("message",message=>{if(subscribed)return;const p=JSON.parse(String(message));if(p.action!=="subscribe")return;subscribed=true;
+        setTimeout(()=>{if(socket.readyState!==1)return;socket.send(JSON.stringify({type:"subscribed",channel:"live-scores"}));socket.send(JSON.stringify({type:"update",channel:"live-scores",data:{eventId:1,homeScore:n}}));},25);
+      });
+    });
+    manager.addListener((_channel,p)=>{if(p.type==="update")received.push(p.data.homeScore)});manager.connect();
+    await until(()=>manager.getStatus().scoreRotations>=3);
+    expect(received.length).toBeGreaterThanOrEqual(3);expect(peak).toBeGreaterThanOrEqual(2);expect(manager.getStatus().connected).toBe(true);
+  });
+
 });

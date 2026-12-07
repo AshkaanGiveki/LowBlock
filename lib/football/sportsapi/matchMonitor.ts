@@ -212,11 +212,18 @@ function reconcileScoreFromIncidents(snapshot: LiveMatchSnapshot, incidents: Liv
     .filter((incident) => incident.type === "period")
     .map((incident) => String(incident.detail || "").toLowerCase());
   const latest=periodDetails.at(-1)??"";
-  if (/^(ht|halftime|half time)$/.test(latest) && snapshot.score.status !== "FINISHED") {
+  const latestRegulationMinute = Math.max(0, ...incidents.filter(e => !e.isPenaltyShootout).map(e => e.time));
+  const extraTimeUnderway = ["32", "41", "42", "43", "50"].includes(snapshot.score.clockPeriod ?? "");
+  const secondHalfStarted = latestRegulationMinute > 45 || (snapshot.score.providerMinute ?? 0) > 45 ||
+    (snapshot.score.elapsed ?? 0) > 45 || snapshot.score.clockPeriod === "second-half" || extraTimeUnderway;
+  if (/^(ht|halftime|half time)$/.test(latest) && !secondHalfStarted && snapshot.score.status !== "FINISHED") {
     snapshot.score.status = "HALFTIME";
     snapshot.score.elapsed = 45;
+  } else if (/^(ht|halftime|half time)$/.test(latest) && secondHalfStarted && snapshot.score.status === "HALFTIME") {
+    snapshot.score.status = "LIVE";
+    snapshot.score.elapsed = Math.max(snapshot.score.providerMinute ?? 0, snapshot.score.elapsed ?? 0, latestRegulationMinute);
   }
-  if (/^(aet|ap|after extra time|after penalties|ended)$/.test(latest) || /^(ft|full time)$/.test(latest)) {
+  if (/^(aet|ap|after extra time|after penalties|ended)$/.test(latest) || (/^(ft|full time)$/.test(latest) && !extraTimeUnderway)) {
     snapshot.score.status = "FINISHED";
     const finalIncident = incidents.filter(incident => incident.type === "period" && /\b(ft|aet|ap)\b|full time|ended/i.test(String(incident.detail ?? ""))).at(-1);
     if (finalIncident && Number.isFinite(finalIncident.time) && finalIncident.time > 0) snapshot.score.elapsed = finalIncident.time;
@@ -573,6 +580,12 @@ class MatchMonitorService {
       const ev = expandProviderDelta(item.event || item);
       const matchId = providerEventId(ev);
       if (!matchId || !trackedIds.has(matchId)) continue;
+      const changeTimestamp = Number(ev.changes?.changeTimestamp);
+      if (Number.isFinite(changeTimestamp) && changeTimestamp > 0) {
+        const key = `match:${matchId}:global`;
+        if ((this.acceptedTimestamps.get(key) ?? 0) > changeTimestamp) continue;
+        this.acceptedTimestamps.set(key, changeTimestamp);
+      }
 
       {
         const snap = this.getSnapshot(matchId);
