@@ -68,6 +68,40 @@ async function repairMissingIncidents(db: any, now: Date): Promise<number> {
   return repaired;
 }
 
+/** Recover lineups for near-kickoff/live fixtures when their socket channel
+ * was not admitted or the provider did not replay its snapshot. */
+async function repairMissingLineups(db: any, now: Date): Promise<number> {
+  const fixtures = await db.collection("matches").find({
+    provider: "sportsapi", duplicateOf: { $exists: false }, rawApiResponse: { $exists: true },
+    status: { $in: ["SCHEDULED", "LIVE", "IN_PLAY", "PAUSED", "HALFTIME", "BREAK", "SUSPENDED"] },
+    kickoffAt: { $lte: new Date(now.getTime() + 90 * MINUTE), $gte: new Date(now.getTime() - 24 * 60 * MINUTE) },
+  }).project({ providerMatchId: 1 }).sort({ kickoffAt: 1 }).limit(80).toArray();
+  if (!fixtures.length) return 0;
+  const ids = fixtures.map((row: any) => String(row.providerMatchId));
+  const details = await db.collection("matchDetails").find(
+    { provider: "sportsapi", matchId: { $in: ids } },
+    { projection: { matchId: 1, lineups: 1 } },
+  ).toArray();
+  const byId = new Map((details as any[]).map((row: any) => [String(row.matchId), row]));
+  const targets = fixtures.filter((fixture: any) => {
+    const lineups = byId.get(String(fixture.providerMatchId))?.lineups;
+    return (lineups?.home?.players?.length ?? 0) < 11 || (lineups?.away?.players?.length ?? 0) < 11;
+  }).slice(0, 2);
+  let repaired = 0;
+  const monitor = getMatchMonitorService();
+  for (const fixture of targets) {
+    const id = String(fixture.providerMatchId);
+    const response: any = await fetchSportsApi(`/api/match/${id}/lineups`, {}, "rich-repair");
+    const lineups = response.lineups ?? response.data?.lineups ?? response.match?.lineups ?? response.data;
+    if (!lineups || typeof lineups !== "object") continue;
+    monitor.handleWsMessage(`match:${id}:lineups`, {
+      type: "snapshot", channel: `match:${id}:lineups`, data: { lineups }, __lowblockRecovery: true,
+    });
+    repaired++;
+  }
+  return repaired;
+}
+
 /** Worker-owned REST reconciliation; independent of socket traffic/ownership. */
 export async function reconcileSportsApiResults(now = new Date()) {
   if (process.env.FOOTBALL_DATA_PROVIDER !== "sportsapi") return { enabled: false };
@@ -87,7 +121,9 @@ export async function reconcileSportsApiResults(now = new Date()) {
     // confirms its lifecycle, even after it leaves the visible date window.
     const due = await db.collection<any>("matches").find({
       provider: "sportsapi", duplicateOf: { $exists: false }, rawApiResponse: { $exists: true },
-      kickoffAt: { $lt: new Date(now.getTime() - 115 * MINUTE) },
+      // Reconcile started fixtures immediately when their socket snapshot was
+      // missed; waiting 115 minutes left kickoff/elapsed frozen as SCHEDULED.
+      kickoffAt: { $lt: now },
       $and: [
         { $or: [{ restNextCheckAt: { $exists: false } }, { restNextCheckAt: { $lte: now } }] },
         { $or: [
@@ -142,8 +178,12 @@ export async function reconcileSportsApiResults(now = new Date()) {
       console.error("[SportsAPI] Incident archive repair failed:", error);
       return 0;
     });
+    const lineupRepairs = await repairMissingLineups(db, now).catch((error) => {
+      console.error("[SportsAPI] Lineup archive repair failed:", error);
+      return 0;
+    });
     await flushFinishedMatchScoring();
-    return { enabled: true, target: target?.providerMatchId ?? null, updated, pending: pending.length, incidentRepairs };
+    return { enabled: true, target: target?.providerMatchId ?? null, updated, pending: pending.length, incidentRepairs, lineupRepairs };
   } finally {
     // Independent of worker loop frequency and process restarts.
     await leases.updateOne({ _id: key, owner }, { $set: { expiresAt: new Date(Date.now() + MINUTE) } });

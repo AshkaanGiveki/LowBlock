@@ -134,7 +134,7 @@ export async function reserveSportsApiQuotaBatch(
   // repair is allowed to use part of the provider's otherwise-unused reserve
   // so stale finished archives can be restored without touching discovery.
   const configured = Math.max(0, Number(env.SPORTSAPI_DAILY_REQUEST_BUDGET) || 0);
-  const hardLimit = source === "incident-repair" ? 80 : Math.min(60, configured || 60);
+  const hardLimit = source === "incident-repair" || source === "rich-repair" ? 80 : Math.min(60, configured || 60);
   if (!Number.isInteger(attempts) || attempts < 1 || attempts > 60) {
     throw new RangeError("SportsAPI reservation must cover 1-60 attempts");
   }
