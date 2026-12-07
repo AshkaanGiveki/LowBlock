@@ -57,7 +57,7 @@ async function repairMissingIncidents(db: any, now: Date): Promise<number> {
   let repaired = 0;
   for (const fixture of targets) {
     const id = String(fixture.providerMatchId);
-    const response: any = await fetchSportsApi(`/api/match/${id}/incidents`);
+    const response: any = await fetchSportsApi(`/api/match/${id}/incidents`, {}, "incident-repair");
     const incidents = response.incidents ?? response.data?.incidents ?? response.events ?? response.data?.events ?? (Array.isArray(response.data) ? response.data : []);
     if (!Array.isArray(incidents) || !incidents.length) continue;
     monitor.handleWsMessage(`match:${id}:incidents`, {
