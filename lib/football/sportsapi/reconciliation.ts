@@ -21,12 +21,12 @@ async function repairMissingIncidents(db: any, now: Date): Promise<number> {
   const fixtures = await db.collection("matches").find({
     provider: "sportsapi", duplicateOf: { $exists: false }, rawApiResponse: { $exists: true },
     status: "FINISHED", kickoffAt: { $gte: from, $lte: now },
-  }).project({ providerMatchId: 1, homeGoals: 1, awayGoals: 1 }).sort({ kickoffAt: -1 }).limit(500).toArray();
+  }).project({ providerMatchId: 1, homeGoals: 1, awayGoals: 1, rawApiResponse: 1 }).sort({ kickoffAt: -1 }).limit(500).toArray();
   if (!fixtures.length) return 0;
   const ids = fixtures.map((row: any) => String(row.providerMatchId));
   const details = await db.collection("matchDetails").find(
     { provider: "sportsapi", matchId: { $in: ids } },
-    { projection: { matchId: 1, incidents: 1 } },
+    { projection: { matchId: 1, incidents: 1, score: 1 } },
   ).toArray();
   const byId = new Map((details as any[]).map((row: any) => [String(row.matchId), row]));
   const targets = fixtures.filter((fixture: any) => {
@@ -34,7 +34,14 @@ async function repairMissingIncidents(db: any, now: Date): Promise<number> {
     const goals = Array.isArray(incidents)
       ? incidents.filter((event: any) => String(event?.type ?? event?.incidentType ?? "").toLowerCase().includes("goal")).length
       : 0;
-    return goals < (Number(fixture.homeGoals) || 0) + (Number(fixture.awayGoals) || 0);
+    const storedHome = Number(fixture.homeGoals ?? byId.get(String(fixture.providerMatchId))?.score?.home);
+    const storedAway = Number(fixture.awayGoals ?? byId.get(String(fixture.providerMatchId))?.score?.away);
+    const raw = fixture.rawApiResponse?.event ?? fixture.rawApiResponse ?? {};
+    const rawHome = Number(raw.homeScore?.current ?? raw.homeScore?.normaltime ?? raw.homeScore);
+    const rawAway = Number(raw.awayScore?.current ?? raw.awayScore?.normaltime ?? raw.awayScore);
+    const expectedGoals = (Number.isFinite(storedHome) ? storedHome : (Number.isFinite(rawHome) ? rawHome : 0))
+      + (Number.isFinite(storedAway) ? storedAway : (Number.isFinite(rawAway) ? rawAway : 0));
+    return goals < expectedGoals;
   }).slice(0, 4);
   if (!targets.length) return 0;
   const monitor = getMatchMonitorService();
