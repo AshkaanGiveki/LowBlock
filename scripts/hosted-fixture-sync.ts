@@ -12,7 +12,9 @@ const root = process.argv[3] || "/tmp/lowblock-fixture-sync";
 async function plan() {
   const db = await getDb();
   const now = new Date();
-  const dates = [appDateKey(now), appDateKey(new Date(now.getTime() + 86400000))];
+  const requestedDates = (process.env.REQUESTED_DATES ?? "").split(",").map(x => x.trim()).filter(Boolean);
+  if (requestedDates.some(x => !/^\d{4}-\d{2}-\d{2}$/.test(x)) || requestedDates.length > 7) throw new Error("Expected at most seven ISO dates");
+  const dates = requestedDates.length ? requestedDates : [appDateKey(now), appDateKey(new Date(now.getTime() + 86400000))];
   const gaps = await db.collection<any>("sportsApiDailyFixtures").find({ "data.complete": false,
     dateString: { $gte: appDateKey(new Date(now.getTime() - 7 * 86400000)), $lt: dates[0] },
   }).sort({ dateString: -1 }).toArray();
@@ -20,8 +22,8 @@ async function plan() {
   for (const date of [...dates, ...gaps.map(x => x.dateString)]) {
     const prior = await db.collection<any>("sportsApiDailyFixtures").findOne({ dateString: date });
     const recent = prior && now.getTime() - new Date(prior.updatedAt).getTime() < 24 * 3600000;
-    if (recent && prior.data?.complete === false && prior.nextPage > 1) tasks.push({ date, page: prior.nextPage, totalPages: prior.totalPages, resume: true });
-    else if (!recent || prior.data?.complete !== true) tasks.push({ date, page: 1 });
+    if (!requestedDates.length && recent && prior.data?.complete === false && prior.nextPage > 1) tasks.push({ date, page: prior.nextPage, totalPages: prior.totalPages, resume: true });
+    else if (requestedDates.length || !recent || prior.data?.complete !== true) tasks.push({ date, page: 1 });
     else if (date === dates[0] && now.getTime() - new Date(prior.headUpdatedAt ?? prior.updatedAt).getTime() > 3 * 3600000)
       tasks.push({ date, page: 1, headOnly: true });
   }
