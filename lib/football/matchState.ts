@@ -6,8 +6,8 @@ export function matchTabFor(
   now = Date.now(),
 ): MatchTab | null {
   if (["VOID", "CANCELLED", "POSTPONED"].includes(match.status)) return null;
-  if (match.status === "FINISHED") return "started";
-  if (["LIVE", "SUSPENDED"].includes(match.status)) return "live";
+  if (["FINISHED", "FT", "AET", "AP"].includes(match.status)) return "started";
+  if (["LIVE", "IN_PLAY", "PAUSED", "HALFTIME", "BREAK", "HT", "1H", "2H", "ET", "PEN", "SUSPENDED"].includes(match.status)) return "live";
   if (match.status === "SCHEDULED") {
     const kickoff = new Date(match.kickoffAt).getTime();
     if (!Number.isFinite(kickoff)) return null;

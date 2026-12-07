@@ -59,22 +59,22 @@ describe("WebSocket snapshot persistence", () => {
     expect(persisted.at(-1)?.score).toMatchObject({
       home: 2, away: 1, status: "FINISHED",
     });
-    expect(mockScoring).toHaveBeenCalledTimes(1);
-    expect(mockScoring).toHaveBeenCalledWith(id);
+    expect(mockScoring).not.toHaveBeenCalled();
+    expect(canonicalWrites).toHaveLength(0);
   });
   it("does not let a later lineup-only frame rewrite a final score",async()=>{
     const monitor=getMatchMonitorService();
     const id="994402";
     monitor.handleWsMessage("match:"+id,{data:{status:{type:"finished"},homeScore:{current:2},awayScore:{current:1}}});
     await vi.advanceTimersByTimeAsync(0);
-    expect(canonicalWrites).toHaveLength(1);
+    expect(canonicalWrites).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(5100);
     monitor.handleWsMessage("match:"+id+":lineups",{type:"snapshot",data:{confirmed:true,home:{players:[{player:{id:1,name:"A"},substitute:false}]},away:{players:[{player:{id:2,name:"B"},substitute:false}]}}});
     await vi.advanceTimersByTimeAsync(0);
-    expect(canonicalWrites).toHaveLength(1);
+    expect(canonicalWrites).toHaveLength(0);
     expect(persisted.at(-1)?.score).toBeUndefined();
     expect(persisted.at(-1)?.lineups?.home?.players).toHaveLength(1);
-    expect(mockScoring).toHaveBeenCalledTimes(1);
+    expect(mockScoring).not.toHaveBeenCalled();
   });
 
 });

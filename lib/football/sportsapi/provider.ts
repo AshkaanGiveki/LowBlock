@@ -1,3 +1,4 @@
+import { restResultFingerprint } from "./authority";
 import { getDb } from "@/lib/db/mongo";
 import type {
   FootballDataProvider,
@@ -48,10 +49,10 @@ export class SportsApiFootballProvider implements FootballDataProvider {
     }
   }
 
-  private async saveMatches(db: any, matches: CanonicalMatch[]): Promise<number> {
+  async saveMatches(db: any, matches: CanonicalMatch[], observedAt = new Date()): Promise<number> {
     // All importer paths flow through this method. Recheck records here so a
     // bypassed normalizer cannot upsert women's matches or register teams.
-    matches = matches.filter(isSupportedMensFootballFixture);
+    matches = matches.filter(isSupportedMensFootballFixture).filter(match => match.status !== "FINISHED" || restResultFingerprint(match) !== null);
     if (!matches.length) return 0;
 
     const centralIds = new Map<string, string>();
@@ -75,28 +76,49 @@ export class SportsApiFootballProvider implements FootballDataProvider {
     }
 
     const ops = matches.map((match) => {
-      const { createdAt, _id, ...matchData } = match as any;
+      const { createdAt, _id, restFetchedAt, ...matchData } = match as any;
       matchData.homeTeam = { ...matchData.homeTeam, centralTeamId: centralIds.get(String(match.homeTeam.id)) };
       matchData.awayTeam = { ...matchData.awayTeam, centralTeamId: centralIds.get(String(match.awayTeam.id)) };
-      return {
-        updateOne: {
-          filter: {
-            provider: this.name,
-            providerMatchId: match.providerMatchId,
-          },
-          update: {
-            $set: {
-              ...matchData,
-              updatedAt: new Date(),
-            },
-            $setOnInsert: { createdAt: createdAt || new Date() },
-          },
-          upsert: true,
-        },
+      const fingerprint = restResultFingerprint(match);
+      const fetchedAt = restFetchedAt ? new Date(restFetchedAt) : observedAt;
+      // An imported snapshot carries its actual fetch time. Replaying an old
+      // artifact must not overwrite a later result or reopen a finished match.
+      const accept = { $and: [
+        { $lte: [{ $ifNull: ["$restUpdatedAt", new Date(0)] }, fetchedAt] },
+        ...(fingerprint ? [] : [{ $not: [{ $and: [{ $eq: ["$status", "FINISHED"] }, { $eq: ["$resultSource", "rest"] }] }] }]),
+      ] };
+      const fields = {
+        ...matchData,
+        providerMinute: match.status === "LIVE" ? match.providerMinute ?? null : null,
+        restUpdatedAt: fetchedAt,
+        resultSource: fingerprint ? "rest" : null,
+        resultVerifiedAt: fingerprint ? fetchedAt : null,
+        resultFingerprint: fingerprint,
+        updatedAt: new Date(),
       };
+      return { updateOne: {
+        filter: { provider: this.name, providerMatchId: match.providerMatchId },
+        // Pipeline upsert matches identity even for stale observations, avoiding
+        // duplicate-key errors from adding timestamp guards to an upsert filter.
+        update: [{ $set: Object.fromEntries(Object.entries(fields).map(([key, value]) =>
+          [key, { $cond: [accept, { $literal: value }, "$" + key] }])) },
+          { $set: { createdAt: { $ifNull: ["$createdAt", { $literal: createdAt || new Date() }] } } }],
+        upsert: true,
+      } };
+
     });
 
     const result = await db.collection("matches").bulkWrite(ops, { ordered: false });
+
+    const finalIds = matches.filter((match) => restResultFingerprint(match)).map((match) => match.providerMatchId);
+    if (finalIds.length) {
+      const verified = await db.collection("matches").find({ provider: this.name, providerMatchId: { $in: finalIds }, resultSource: "rest", $expr: { $ne: ["$resultFingerprint", { $ifNull: ["$resultScoredFingerprint", null] }] } },
+        { projection: { providerMatchId: 1, resultFingerprint: 1 } }).toArray();
+      if (verified.length) await db.collection("liveFinishedScoringQueue").bulkWrite(verified.map((match: any) => ({ updateOne: {
+        filter: { _id: match.providerMatchId },
+        update: { $set: { matchId: match.providerMatchId, revision: match.resultFingerprint, updatedAt: new Date() } }, upsert: true,
+      } })), { ordered: false });
+    }
 
     // Also register teams into the central teams collection
     const teams = matches
@@ -153,11 +175,14 @@ export class SportsApiFootballProvider implements FootballDataProvider {
         // One provider response is authoritative for this cycle. Retrying
         // here multiplied quota usage and could exhaust the allowance when a
         // failed daily run was reclaimed by the worker.
-        const response = await getSportsApiDailyFixtures(date);
-        if (response.success === false || response.error) {
+        const persisted = process.env.SPORTSAPI_DISCOVERY_MODE === "hosted"
+          ? await (await getDb()).collection<any>("sportsApiDailyFixtures").findOne({ dateString: date }) : null;
+        const response = process.env.SPORTSAPI_DISCOVERY_MODE === "hosted"
+          ? persisted?.data ?? { success: false, events: [], error: { code: 503, message: "Hosted REST discovery pending" } }
+          : await getSportsApiDailyFixtures(date);
+        if (response.success === false || response.error || response.complete === false) {
           failedDates.push(date);
           console.warn(JSON.stringify({ type: "lowblock.sportsapi.daily_date_failed", date, error: response.error ?? null }));
-          continue;
         }
         const resAny = response as any;
         const rawList =
@@ -171,6 +196,7 @@ export class SportsApiFootballProvider implements FootballDataProvider {
           for (const item of rawList) {
             const normalized = normalizeSportsApiMatch(item);
             if (normalized) {
+              (normalized as any).restFetchedAt = response.fetchedAt ?? new Date();
               matchesMap.set(normalized.providerMatchId, normalized);
               normalizedCount++;
             }
@@ -340,9 +366,11 @@ export class SportsApiFootballProvider implements FootballDataProvider {
     options?: SyncDateOptions,
   ): Promise<SyncDateResult> {
     const db = await getDb();
-    const matches = await this.getDailyMatches([dateKey]);
+    const daily = await this.collectDailyMatches([dateKey]);
+    const matches = daily.matches;
     const dailyTotal = await this.saveMatches(db, matches);
     const total = dailyTotal;
+    if (daily.failedDates.length) throw new Error(`FOOTBALL_SYNC_INCOMPLETE: ${daily.failedDates.join(", ")}`);
     await this.refreshDailyH2H(db, [dateKey]);
 
     await rebuildRoundRecords(db);

@@ -1,17 +1,16 @@
+import { publicMatchScore } from "../sportsapi/authority";
 import { WOMENS_FIXTURE_MONGO_EXCLUSIONS } from "@/lib/football/fixtureEligibility";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db/mongo";
 import { hydrateMatchTeams } from "./matchTeams";
 import { matchElapsed } from "../sportsapi/minute";
-import { fetchLineupsSnapshot, recoverMatchSnapshot } from "../sportsapi/lineupFallback";
 
 
 /**
  * Read-only football intelligence: a single DB-backed request for the match
  * overview, historical insights and persisted realtime details.
- * Live fields are cache-backed. A missing pre-match lineup may use one bounded
- * provider WebSocket recovery request; no metered REST request is made.
+ * Live fields are database-backed. This route never contacts a provider.
  */
 export async function readMatchIntelligence(
   request: Request,
@@ -52,50 +51,12 @@ export async function readMatchIntelligence(
     await hydrateMatchTeams(db,match);
     // Mongo is authoritative for all detail fields. A partial or expired Redis
     // snapshot must never hide an archived lineup, statistic or incident.
-    let details = match.provider === "sportsapi" ? durableDetails : null;
+    const details = match.provider === "sportsapi" ? durableDetails : null;
 
-    // The dedicated worker normally archives this channel. Recover a missing
-    // pre-match snapshot over the provider WebSocket so serverless deployments
-    // do not show an empty lineup when the worker lease is temporarily absent.
+    // Viewer requests only read persisted records. Provider access belongs
+    // to ingestion workers, including recovery after an outage.
     const nowMs = Date.now();
     const kickoffAt = new Date(match.kickoffAt).getTime();
-    const lineupWindow = kickoffAt >= nowMs - 3 * 60 * 60_000 && kickoffAt <= nowMs + 90 * 60_000;
-    const needsLiveRecovery = match.provider === "sportsapi" && kickoffAt <= Date.now() &&
-      (!details?.score || (details.score.status === "SCHEDULED" && !details.score.home && !details.score.away) ||
-        !details?.stats?.length || !details?.incidents?.length);
-    if (needsLiveRecovery) {
-      const recovered = await recoverMatchSnapshot(matchId);
-      if (recovered) {
-        details = {
-          ...(details ?? { provider: "sportsapi", matchId }),
-          score: recovered.score,
-          incidents: recovered.incidents,
-          stats: recovered.stats,
-          lineups: recovered.lineups,
-          updatedAt: new Date(),
-        };
-        await db.collection<any>("matchDetails").updateOne(
-          { provider: "sportsapi", matchId },
-          { $set: { provider: "sportsapi", matchId, score: recovered.score, incidents: recovered.incidents, stats: recovered.stats, lineups: recovered.lineups, updatedAt: new Date() } },
-          { upsert: true },
-        );
-        await db.collection<any>("matches").updateOne(
-          { provider: "sportsapi", providerMatchId: matchId, status: { $nin: ["FINISHED", "CANCELLED", "POSTPONED"] } },
-          { $set: { status: recovered.score.status, homeGoals: recovered.score.home, awayGoals: recovered.score.away, providerMinute: recovered.score.providerMinute ?? null, elapsed: recovered.score.elapsed ?? null, updatedAt: new Date() } },
-        );
-      }
-    }
-    if (match.provider === "sportsapi" && lineupWindow && !details?.lineups?.home?.players?.length && !details?.lineups?.away?.players?.length) {
-      const lineups = await fetchLineupsSnapshot(matchId);
-      if (lineups) {
-        details = { ...(details ?? { provider: "sportsapi", matchId }), lineups, updatedAt: new Date() };
-        await db.collection<any>("matchDetails").updateOne(
-          { provider: "sportsapi", matchId },
-          { $set: { provider: "sportsapi", matchId, lineups, updatedAt: new Date() } },
-          { upsert: true },
-        );
-      }
-    }
 
     // Provider IDs are not interchangeable. SportsAPI snapshots must never be
     // attached to an API-Football fixture with a coincidentally equal ID.
@@ -135,11 +96,9 @@ export async function readMatchIntelligence(
     }
     const local = historical?.local ?? null;
     const providerHistory = match.provider === "sportsapi" ? historical?.providerHistory ?? null : null;
-    const canonicalFinal = ["FINISHED", "FT", "AET", "VOID", "CANCELLED", "POSTPONED"].includes(String(match.status).toUpperCase());
-    const cachedScore = snapshot?.score as any;
-    const canonicalPreferred = canonicalFinal || !cachedScore || (cachedScore.status === "SCHEDULED" && match.status !== "SCHEDULED");
-    const elapsed = matchElapsed(match, canonicalPreferred ? null : cachedScore);
-    const score = canonicalPreferred ? { ...cachedScore, home: match.homeGoals ?? null, away: match.awayGoals ?? null, status: match.status, elapsed, penalties: { home: match.homePenaltyGoals ?? null, away: match.awayPenaltyGoals ?? null } } : { ...cachedScore, elapsed, home: cachedScore.home ?? match.homeGoals ?? null, away: cachedScore.away ?? match.awayGoals ?? null };
+    const score = publicMatchScore(match, snapshot?.score);
+    const elapsed = matchElapsed(match, score);
+    score.elapsed = elapsed;
     const { providerMinute, rawApiResponse, ...publicMatch } = match;
     const publicMatchPayload = futureKickoff
       ? { ...publicMatch, status: "SCHEDULED", homeGoals: null, awayGoals: null, elapsed: null }

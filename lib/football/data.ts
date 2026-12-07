@@ -1,3 +1,4 @@
+import { publicMatchScore } from "./sportsapi/authority";
 import { unverifiedSeniorFriendlyRanges } from "@/lib/football/internationalWindows";
 import { WOMENS_FIXTURE_MONGO_EXCLUSIONS, isSupportedMensFootballFixture } from "@/lib/football/fixtureEligibility";
 import { getFootballProvider } from "@/lib/football/providerRegistry";
@@ -273,7 +274,13 @@ async function getMatchesPageUncached(
     : [];
   const centralFa = new Map(centralRows.map((row) => [row.centralTeamId, row.names?.fa]));
   const centralLogos = new Map(centralRows.map((row) => [row.centralTeamId, centralTeamLogo(row)]));
+  const liveIds = page.filter((match) => match.provider === "sportsapi" && !["FINISHED", "VOID", "CANCELLED", "POSTPONED"].includes(match.status)).map((match) => match.providerMatchId);
+  const observations = liveIds.length ? await db.collection<any>("matchDetails").find(
+    { provider: "sportsapi", matchId: { $in: liveIds } }, { projection: { matchId: 1, score: 1 } },
+  ).toArray() : [];
+  const byId = new Map(observations.map((record) => [record.matchId, record.score]));
   const publicPage = page.map((match) => {
+    const score = publicMatchScore(match, byId.get(match.providerMatchId));
     const isInternational = INTERNATIONAL_LEAGUE_CODES.includes(match.leagueCode);
     const homeLogo = isInternational
       ? nationalTeamCrestUrl(match.homeTeam.name)
@@ -289,10 +296,10 @@ async function getMatchesPageUncached(
       featuredNationalFixture: match.featuredNationalFixture === true,
       matchday: match.matchday,
       kickoffAt: new Date(match.kickoffAt).toISOString(),
-      status: match.status,
-      elapsed: matchElapsed(match),
-      homeGoals: match.homeGoals,
-      awayGoals: match.awayGoals,
+      status: score.status,
+      elapsed: matchElapsed(match, score),
+      homeGoals: score.home,
+      awayGoals: score.away,
       homeTeam: {
         ...match.homeTeam,
         faName: centralFa.get(match.homeTeam.centralTeamId) || match.homeTeam.faName,

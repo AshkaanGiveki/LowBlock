@@ -16,6 +16,9 @@ describe("match tab eligibility", () => {
     expect(matchTabFor(fixture("LIVE"), now)).toBe("live");
     expect(matchTabFor(fixture("SUSPENDED"), now)).toBe("live");
   });
+  it.each(["HALFTIME", "PAUSED", "BREAK", "IN_PLAY", "HT"])("keeps %s fixtures visible", status => {
+    expect(matchTabFor(fixture(status), now)).toBe("live");
+  });
   it("does not fabricate a final result after two hours", () => {
     expect(matchTabFor(fixture("LIVE", "2026-11-22T08:00:00Z"), now)).toBe(
       "live",

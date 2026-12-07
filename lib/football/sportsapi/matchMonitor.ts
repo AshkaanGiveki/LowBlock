@@ -289,7 +289,6 @@ class MatchMonitorService {
           this.persistInFlight.has(id) || this.persistTimers.has(id) || this.pendingArchive.has(id) || this.pendingScore.has(id)) continue;
       this.snapshots.delete(id);
       this.lastDbSync.delete(id);
-      this.scoredFinishedMatches.delete(id);
       this.confirmedStatus.delete(id);
     }
   }
@@ -653,7 +652,6 @@ class MatchMonitorService {
   private lastDbSync = new Map<string, number>();
   private persistInFlight = new Map<string, Promise<void>>();
   private persistTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  private scoredFinishedMatches = new Map<string, string>();
 
   private scheduleTrailingPersist(matchId: string, snapshot: LiveMatchSnapshot, delayMs: number) {
     if (this.persistTimers.has(matchId)) return;
@@ -696,51 +694,13 @@ class MatchMonitorService {
     try {
       const db = await getDb();
 
-      // 1. Update matches collection with latest score/status
-      const updateFields: any = {
-        updatedAt: new Date(),
-      };
-      // A stats or lineup packet can arrive before the first score packet.
-      // Do not write the empty snapshot’s default scheduled status over a real fixture.
-      if (this.confirmedStatus.has(matchId) || snapshot.score.status !== "SCHEDULED") updateFields.status = snapshot.score.status;
-      if (snapshot.score.home !== null && snapshot.score.home !== undefined) {
-        updateFields.homeGoals = snapshot.score.home;
-      }
-      if (snapshot.score.away !== null && snapshot.score.away !== undefined) {
-        updateFields.awayGoals = snapshot.score.away;
-      }
-      if (snapshot.score.penalties) {
-        updateFields.homePenaltyGoals = snapshot.score.penalties.home;
-        updateFields.awayPenaltyGoals = snapshot.score.penalties.away;
-      }
-      if (snapshot.score.status !== "SCHEDULED" && snapshot.score.providerMinute !== undefined) updateFields.providerMinute = snapshot.score.providerMinute;
-      if ((snapshot.score.status === "LIVE" && snapshot.score.providerMinute !== undefined) || snapshot.score.elapsed != null) {
-        updateFields.elapsed = snapshot.score.elapsed;
-      }
-
-      const matchFilter={provider:"sportsapi",providerMatchId:matchId};
-      const current=await db.collection<any>("matches").findOne(matchFilter,{projection:{status:1,homeGoals:1,awayGoals:1,homePenaltyGoals:1,awayPenaltyGoals:1,elapsed:1}});
-      if(!current)return;
-      const terminal=["FINISHED","FT","AET","VOID","CANCELLED","POSTPONED"];
-      if(terminal.includes(current.status)&&snapshot.score.status!=="FINISHED"){
-        snapshot.score={...snapshot.score,providerMinute:null,status:current.status,home:current.homeGoals??null,away:current.awayGoals??null,elapsed:current.elapsed??null,penalties:{home:current.homePenaltyGoals??null,away:current.awayPenaltyGoals??null}};
-        for(const key of Object.keys(updateFields))if(key!=="updatedAt")delete updateFields[key];
-      }
-      // Keep canonical score/status if a detail-only frame arrives after restart.
-      if(!this.confirmedStatus.has(matchId)&&snapshot.score.status==="SCHEDULED"&&current.status!=="SCHEDULED"){
-        snapshot.score.status=current.status;
-        snapshot.score.home??=current.homeGoals??null;
-        snapshot.score.away??=current.awayGoals??null;
-        if (snapshot.score.status === "LIVE" && snapshot.score.providerMinute != null) {
-          snapshot.score.elapsed = snapshot.score.providerMinute;
-          updateFields.providerMinute = snapshot.score.providerMinute;
-          updateFields.elapsed = snapshot.score.elapsed;
-        }
-      }
-      if(scoreToken&&Object.keys(updateFields).length>1)await db.collection("matches").updateOne(
-        {...matchFilter,...(snapshot.score.status==="FINISHED"?{}:{status:{$nin:terminal}})},
-        {$set:updateFields},
+      // REST owns fixture identity, lifecycle and settlement. Socket packets
+      // are observations only and can never finalize or overwrite a match.
+      const current = await db.collection<any>("matches").findOne(
+        { provider: "sportsapi", providerMatchId: matchId },
+        { projection: { status: 1, homeGoals: 1, awayGoals: 1, elapsed: 1 } },
       );
+      if (!current) return;
 
       // 2. Persist to matchDetails collection
       const detailsUpdate: any = {
@@ -779,15 +739,7 @@ class MatchMonitorService {
       const merged=await db.collection<any>("matchDetails").findOne({matchId,provider:"sportsapi"},{projection:{score:1,incidents:1,stats:1,lineups:1}});
       if(merged)await writeCachedLiveMatch(matchId,{score:merged.score??snapshot.score,incidents:merged.incidents??[],stats:merged.stats??[],lineups:merged.lineups??null});
 
-      // 3. Trigger score engine if match is newly finished
-      if (scoreToken&&((snapshot.score.status === "FINISHED" && snapshot.score.home != null && snapshot.score.away != null) || (this.confirmedStatus.has(matchId) && this.scoredFinishedMatches.has(matchId) && snapshot.score.status !== "FINISHED"))) {
-        const fingerprint = JSON.stringify([snapshot.score.status, snapshot.score.home, snapshot.score.away, snapshot.score.penalties ?? null]);
-        if (this.scoredFinishedMatches.get(matchId) !== fingerprint) {
-          const { queueFinishedMatchScoring } = await import("./scoringBatch");
-          await queueFinishedMatchScoring(matchId);
-          this.scoredFinishedMatches.set(matchId, fingerprint);
-        }
-      }
+      // Scoring is queued exclusively by the REST importer after verification.
       if(scoreToken&&this.pendingScore.get(matchId)===scoreToken)this.pendingScore.delete(matchId);
     } catch (err) {
       console.error("[MatchMonitor] Failed to persist state to MongoDB:", err);

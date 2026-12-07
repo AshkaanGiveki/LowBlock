@@ -90,6 +90,10 @@ export async function flushFinishedMatchScoring(): Promise<void> {
     if (!batch.length) return;
     const { runLeaderboardEngine } = await import("@/lib/scoring/scoreEngine");
     await runLeaderboardEngine({ recentOnly: true, matchIds: batch.map(item => String(item.matchId)) });
+    await db.collection("matches").bulkWrite(batch.map(item => ({ updateOne: {
+      filter: { provider: "sportsapi", providerMatchId: item.matchId, resultFingerprint: item.revision },
+      update: { $set: { resultScoredFingerprint: item.revision } },
+    } })), { ordered: false });
     // Remove only the revisions actually scored. A corrected final result
     // arriving during publication must remain queued for another pass.
     await queue.deleteMany({ $or: batch.map(item => ({ _id: item._id, revision: item.revision })) });

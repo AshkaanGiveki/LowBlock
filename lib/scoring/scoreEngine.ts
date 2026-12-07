@@ -145,6 +145,7 @@ export async function runScoreEngine(
     .find({
       provider: { $in: ["football-api", "sportsapi"] },
       status: "FINISHED",
+      $or: [{ provider: "football-api" }, { provider: "sportsapi", resultSource: "rest", resultVerifiedAt: { $type: "date" } }],
       homeGoals: { $ne: null },
       awayGoals: { $ne: null },
       ...(requestedMatchIds.length

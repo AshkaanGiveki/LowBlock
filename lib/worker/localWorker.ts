@@ -24,6 +24,7 @@ async function claimRun(db: Db, runKey: string) {
         $or: [
           { status: { $exists: false } },
           { status: "RUNNING", leaseUntil: { $lte: now } },
+          { status: "FAILED", updatedAt: { $lte: new Date(now.getTime() - 60 * 60_000) } },
         ],
       },
       {
@@ -116,6 +117,13 @@ export async function runWorkerCycle() {
   } catch (error) {
     console.error("lowblock_worker_heartbeat_failed", { cycleId, error: error instanceof Error ? error.message : String(error) });
   }
+  let reconciliation = null;
+  try {
+    const { reconcileSportsApiResults } = await import("@/lib/football/sportsapi/reconciliation");
+    reconciliation = await reconcileSportsApiResults();
+  } catch (error) {
+    console.error("rest_fixture_reconciliation_failed", error instanceof Error ? error.message : String(error));
+  }
   let notifications = null;
   let notificationSchedulingError: string | null = null;
   try {
@@ -143,9 +151,7 @@ export async function runWorkerCycle() {
       try {
         console.info(JSON.stringify({ type: "lowblock.worker.daily_started", cycleId, runKey: dailyRunKey, dateKey: today }));
         daily = await runCompleteDailyFootballCycle();
-        // A failed daily run is terminal for this date. Recovery is explicit
-        // through the GitHub workflow or /sync_now, so a provider outage
-        // cannot trigger another quota-consuming cycle every 15 minutes.
+        // Failed runs retry after an hour; all REST paths share a hard quota cap.
         await finishRun(db, dailyRunKey, daily.ok ? "DONE" : "FAILED", { daily });
       } catch (error) {
         await finishRun(db, dailyRunKey, "FAILED", undefined, error);
@@ -190,6 +196,7 @@ export async function runWorkerCycle() {
     }
   }
   return {
+    reconciliation,
     notifications,
     jobs,
     daily,

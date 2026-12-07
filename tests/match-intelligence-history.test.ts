@@ -55,7 +55,7 @@ describe("local Match Intelligence without provider requests", () => {
     for (const [query] of find.mock.calls) {
       expect(query).toMatchObject({
         provider: "sportsapi",
-        status: "FINISHED",
+        status: { $in: ["FINISHED", "FT", "AET"] },
         kickoffAt: { $lt: match.kickoffAt },
       });
     }

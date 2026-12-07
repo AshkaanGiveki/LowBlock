@@ -19,6 +19,10 @@ export type SportsApiRestResponse<T> = {
   totalTournamentsOnDate?: number;
   page?: number;
   totalPages?: number;
+  complete?: boolean;
+  partial?: boolean;
+  fetchedAt?: Date | string;
+  nextPage?: number;
   error?: { code: number; message: string };
 };
 
@@ -178,6 +182,11 @@ export async function fetchSportsApi<T>(
 
   // Every caller, including external hosted-sync reservations, uses the same
   // database counter before a provider request. Never make an unreserved call.
+  const core = /\/(schedule\/|match\/\d+$|events\/last\/|today$)/.test(path);
+  if (!core) {
+    const quota = await getSportsApiQuota();
+    if ((quota.remaining ?? 0) <= 40) return { success: false, error: { code: 429, message: "REST budget reserved for fixture discovery and final results" } };
+  }
   const reservation = await reserveSportsApiQuotaBatch(1, "lowblock-rest");
   if (!reservation.allowed) {
     return {
@@ -286,128 +295,70 @@ const dailyFixturesCache = new Map<
   string,
   { data: SportsApiRestResponse<any>; expiresAt: number }
 >();
-const MAX_DAILY_SCHEDULE_PAGES = 2;
+const scheduleInflight = new Map<string, Promise<SportsApiRestResponse<any>>>();
 
-/**
- * Fetches one calendar day's fixtures through the provider REST API.
- *
- * Fetch every reported `/schedule/{date}` page and merge by provider event ID.
- * The WebSocket remains responsible for realtime deltas; REST is the
- * authoritative daily snapshot/discovery path.
- */
-export async function getSportsApiDailyFixtures(
-  dateString: string,
-): Promise<SportsApiRestResponse<any>> {
+export function getSportsApiDailyFixtures(dateString: string): Promise<SportsApiRestResponse<any>> {
+  const running = scheduleInflight.get(dateString);
+  if (running) return running;
+  const request = readDailyFixtures(dateString).finally(() => scheduleInflight.delete(dateString));
+  scheduleInflight.set(dateString, request);
+  return request;
+}
+
+/** Fetch all pages, retain partial coverage, and resume failed pages durably. */
+async function readDailyFixtures(dateString: string): Promise<SportsApiRestResponse<any>> {
   const now = Date.now();
-  const cached = dailyFixturesCache.get(dateString);
-  if (cached && cached.expiresAt > now) {
-    console.info(JSON.stringify({ type: "lowblock.sportsapi.daily_cache_hit", date: dateString, source: "memory" }));
-    return { ...cached.data, events: (cached.data.events ?? []).filter((ev) => !isWomensFootballFixture(ev)) };
-  }
-
-  // Persist the discovery cache so a restart or a second app instance does
-  // not spend another request for the same date within the cache window.
-  try {
-    const db = await getDb();
-    const persisted = await db.collection<any>("sportsApiDailyFixtures").findOne({ dateString });
-    if (
-      persisted?.expiresAt &&
-      new Date(persisted.expiresAt).getTime() > now &&
-      persisted.data &&
-      persisted.data.success !== false
-    ) {
-      dailyFixturesCache.set(dateString, {
-        data: persisted.data,
-        expiresAt: new Date(persisted.expiresAt).getTime(),
-      });
-      console.info(JSON.stringify({ type: "lowblock.sportsapi.daily_cache_hit", date: dateString, source: "mongo" }));
-      return { ...persisted.data, events: (persisted.data.events ?? []).filter((ev: any) => !isWomensFootballFixture(ev)) };
+  const memory = dailyFixturesCache.get(dateString);
+  if (memory && memory.expiresAt > now && memory.data.complete === true) return memory.data;
+  const db = await getDb();
+  const prior = await db.collection<any>("sportsApiDailyFixtures").findOne({ dateString });
+  if (prior?.data?.complete === true && new Date(prior.expiresAt).getTime() > now) return prior.data;
+  // Only resume a recent interrupted pass. A completed pass starts fresh so
+  // reschedules and corrected results are actually read from the provider.
+  const resume = prior?.data?.complete === false && prior?.nextPage > 1 &&
+    now - new Date(prior.startedAt).getTime() < 6 * 60 * 60_000;
+  const events = new Map<string, any>((resume ? prior.data.events : []).map((e: any) => [String(e.id ?? e.eventId), e]));
+  const startedAt = resume ? new Date(prior.startedAt) : new Date(now);
+  let nextPage = resume ? prior.nextPage : 1;
+  let totalPages = resume ? prior.totalPages : 1;
+  let error: SportsApiRestResponse<any>["error"];
+  for (; nextPage <= totalPages; nextPage++) {
+    const response = await fetchSportsApi<any>(`/api/schedule/${dateString}`, { page: String(nextPage) });
+    if (response.success === false || response.error) { error = response.error ?? { code: 502, message: "Schedule request failed" }; break; }
+    const count = Number(response.totalPages ?? 1);
+    const list = response.events ?? (Array.isArray(response.data) ? response.data : (response.data as any)?.events);
+    if (response.partial === true || !Number.isInteger(count) || count < 1 || count > 1000 ||
+        (response.page != null && Number(response.page) !== nextPage) || !Array.isArray(list) ||
+        (nextPage > 1 && count !== totalPages)) {
+      error = { code: 502, message: "Incomplete or inconsistent schedule page" };
+      // Restart pagination if the provider changes its page boundaries.
+      if (nextPage > 1 && count !== totalPages) nextPage = 1;
+      break;
     }
-  } catch (err) {
-    console.warn("[SportsAPI] Persistent discovery cache unavailable:", err);
+    totalPages = count;
+    for (const item of list) {
+      const e = item.event ?? item;
+      if ((e.id ?? e.eventId) != null && !isWomensFootballFixture(e)) events.set(String(e.id ?? e.eventId), e);
+    }
+    // Checkpoint every accepted page. A crash or later timeout cannot discard
+    // fixtures already discovered or force the next run to repeat every page.
+    await db.collection("sportsApiDailyFixtures").updateOne({ dateString }, { $set: {
+      dateString, startedAt, nextPage: nextPage + 1, totalPages,
+      data: { success: true, complete: false, events: [...events.values()] },
+      expiresAt: new Date(0), updatedAt: new Date(),
+    } }, { upsert: true });
   }
-
-  const eventsMap = new Map<number | string, any>();
-  let result: SportsApiRestResponse<any> = {
-    success: true,
-    events: [],
+  const complete = !error && nextPage > totalPages;
+  const result: SportsApiRestResponse<any> = {
+    success: complete || events.size > 0, complete, events: [...events.values()],
+    totalPages, nextPage, fetchedAt: startedAt,
+    ...(error ? { error } : {}),
   };
-
-  // The provider paginates /schedule. A single successful page is not a
-  // complete daily snapshot. Fetch every advertised page before caching.
-  try {
-    let totalPages = 1;
-    for (let page = 1; page <= Math.min(totalPages, MAX_DAILY_SCHEDULE_PAGES); page += 1) {
-      const params: Record<string, string> = page === 1 ? {} : { page: String(page) };
-      console.info(JSON.stringify({ type: "lowblock.sportsapi.daily_request_started", date: dateString, page }));
-      const res = await fetchSportsApi<any>(`/schedule/${dateString}`, params);
-      if (res.success === false || res.error) {
-        result = { success: false, events: [], error: res.error ?? { code: 502, message: "SportsAPI returned an unsuccessful response" } };
-        break;
-      }
-      if (res.page != null && Number(res.page) !== page)
-        throw new Error(`SportsAPI schedule page mismatch: expected ${page}, received ${res.page}`);
-      const reportedPages = Number(res.totalPages ?? 1);
-      if (!Number.isInteger(reportedPages) || reportedPages < 1 || reportedPages > 20)
-        throw new Error(`Invalid SportsAPI schedule totalPages: ${res.totalPages}`);
-      if (page > 1 && reportedPages !== totalPages)
-        throw new Error(`SportsAPI schedule pagination changed from ${totalPages} to ${reportedPages}`);
-      totalPages = reportedPages;
-      const events = res.events ??
-        (Array.isArray(res.data) ? res.data : (res.data as any)?.events);
-      if (!Array.isArray(events))
-        throw new Error(`SportsAPI schedule page ${page} has no events array`);
-      for (const ev of events) {
-        const id = ev.id ?? ev.eventId;
-        if (id != null && !isWomensFootballFixture(ev) && !eventsMap.has(String(id))) eventsMap.set(String(id), ev);
-      }
-      console.info(JSON.stringify({ type: "lowblock.sportsapi.daily_page_finished", date: dateString, page, totalPages, providerEvents: events.length, uniqueEvents: eventsMap.size }));
-    }
-    if (result.success !== false)
-      console.info(JSON.stringify({ type: "lowblock.sportsapi.daily_request_finished", date: dateString, ok: true, fetchedPages: Math.min(totalPages, MAX_DAILY_SCHEDULE_PAGES), totalPages, partialPagination: totalPages > MAX_DAILY_SCHEDULE_PAGES, providerEvents: eventsMap.size }));
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.warn(`[SportsAPI] /schedule/${dateString} failed:`, message);
-    // Keep a usable first page when the optional second page is unavailable
-    // (for example after the shared daily quota is exhausted). A transient
-    // page-2 failure must not erase the complete page-1 snapshot.
-    result = eventsMap.size > 0
-      ? { success: true, events: Array.from(eventsMap.values()) }
-      : { success: false, events: [], error: { code: 500, message } };
-  }
-
-  if (result.success !== false)
-    result = { success: true, events: Array.from(eventsMap.values()) };
-  // Never cache an unsuccessful provider response. Caching a transient
-  // malformed/empty HTTP-200 response makes every retry during the cache
-  // window fail without contacting the provider again.
-  if (result.success !== false) {
-    dailyFixturesCache.set(dateString, {
-      data: result,
-      expiresAt: now + DISCOVERY_CACHE_TTL_MS,
-    });
-  } else {
-    dailyFixturesCache.delete(dateString);
-  }
-  try {
-    const db = await getDb();
-    if (result.success !== false) {
-      await db.collection("sportsApiDailyFixtures").updateOne(
-        { dateString },
-        {
-          $set: {
-            dateString,
-            data: result,
-            expiresAt: new Date(now + DISCOVERY_CACHE_TTL_MS),
-            updatedAt: new Date(),
-          },
-        },
-        { upsert: true },
-      );
-    }
-  } catch (err) {
-    console.warn("[SportsAPI] Failed to persist discovery cache:", err);
-  }
+  await db.collection("sportsApiDailyFixtures").updateOne({ dateString }, { $set: {
+    dateString, startedAt, nextPage, totalPages, data: result,
+    expiresAt: new Date(complete ? Date.now() + DISCOVERY_CACHE_TTL_MS : 0), updatedAt: new Date(),
+  } }, { upsert: true });
+  if (complete) dailyFixturesCache.set(dateString, { data: result, expiresAt: Date.now() + DISCOVERY_CACHE_TTL_MS });
   return result;
 }
 
@@ -461,7 +412,7 @@ export async function discoverSportsApiWeek(dateStrings: string[], options: { at
       });
       const current: SportsApiDiscoveryManifest = {
         dateString,
-        status: schedule.success !== false && (!todayAttempted || today?.success !== false) ? "COMPLETE" : "INCOMPLETE",
+        status: schedule.success !== false && schedule.complete !== false && (!todayAttempted || today?.success !== false) ? "COMPLETE" : "INCOMPLETE",
         attempts: attempt,
         schedule: { ok: schedule.success !== false, count: scheduleEvents.length, tournamentCount: new Set(scheduleEvents.map(eventTournamentKey).filter(Boolean)).size, error: schedule.error?.message },
         today: { attempted: todayAttempted, ok: !todayAttempted || today?.success !== false, count: todayEvents.length, tournamentCount: new Set(todayEvents.map(eventTournamentKey).filter(Boolean)).size, error: today?.error?.message },

@@ -10,6 +10,7 @@ import { flushFinishedMatchScoring, queueFinishedMatchScoring } from "@/lib/foot
 describe("durable finished-match scoring batching", () => {
   const rows = new Map<string, any>();
   const leases = {
+    bulkWrite: vi.fn().mockResolvedValue({}),
     updateOne: vi.fn().mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
     findOneAndUpdate: vi.fn(),
   };
