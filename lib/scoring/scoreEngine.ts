@@ -718,10 +718,10 @@ async function retractNonFinalScores(
   for (let i = 0; i < matchIds.length; i += 100) {
     const matches = await db.collection<any>("matches").find(
       { providerMatchId: { $in: matchIds.slice(i, i + 100) } },
-      { projection: { providerMatchId: 1, status: 1, homeGoals: 1, awayGoals: 1 } },
+      { projection: { provider: 1, providerMatchId: 1, status: 1, homeGoals: 1, awayGoals: 1, resultSource: 1 } },
     ).toArray();
     for (const match of matches) {
-      if (match.status !== "FINISHED" ||
+      if ((match.provider === "sportsapi" && match.resultSource !== "rest") || match.status !== "FINISHED" ||
           match.homeGoals == null || match.awayGoals == null) {
         invalid.add(String(match.providerMatchId));
       }

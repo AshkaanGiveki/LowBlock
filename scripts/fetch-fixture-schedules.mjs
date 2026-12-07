@@ -1,7 +1,13 @@
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 const root = process.argv[2] || '/tmp/lowblock-fixture-sync';
 const plan = JSON.parse(fs.readFileSync(`${root}/plan.json`, 'utf8'));
-const report = { attempts: 0, pages: [], errors: [] };
+const report = { attempts: 0, pages: [], errors: [], pending: [] };
+if (plan.budget && createHash('sha256').update(process.env.SPORTSAPI_API_KEY || 'missing').digest('hex').slice(0, 16) !== plan.quotaId.split(':')[1]) {
+  report.errors.push({ message: 'Hosted key does not match the reserved provider account' });
+  fs.writeFileSync(`${root}/report.json`, JSON.stringify(report));
+  process.exit(0);
+}
 const queue = [...plan.tasks];
 let lastAttemptAt = 0;
 while (queue.length && report.attempts < plan.budget) {
@@ -32,5 +38,6 @@ while (queue.length && report.attempts < plan.budget) {
   // Always retain completed pages even if a later request fails.
   fs.writeFileSync(`${root}/report.json`, JSON.stringify(report));
 }
+report.pending = queue;
 fs.writeFileSync(`${root}/report.json`, JSON.stringify(report));
 console.log(JSON.stringify({ attempts: report.attempts, pages: report.pages.length, pending: queue.length, errors: report.errors }));

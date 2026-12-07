@@ -84,6 +84,7 @@ export class SportsApiFootballProvider implements FootballDataProvider {
       // An imported snapshot carries its actual fetch time. Replaying an old
       // artifact must not overwrite a later result or reopen a finished match.
       const accept = { $and: [
+        ...(match.lastChangeTimestamp == null ? [] : [{ $lte: [{ $ifNull: ["$lastChangeTimestamp", 0] }, match.lastChangeTimestamp] }]),
         { $lte: [{ $ifNull: ["$restUpdatedAt", new Date(0)] }, fetchedAt] },
         ...(fingerprint ? [] : [{ $not: [{ $and: [{ $eq: ["$status", "FINISHED"] }, { $eq: ["$resultSource", "rest"] }] }] }]),
       ] };
@@ -408,8 +409,9 @@ export class SportsApiFootballProvider implements FootballDataProvider {
   async syncRecentResults(): Promise<SyncDateResult> {
     const db = await getDb();
     const dateKey = providerDateKeys()[0];
-    const matches = await this.getDailyMatches([dateKey]);
-    const total = await this.saveMatches(db, matches);
+    const daily = await this.collectDailyMatches([dateKey]);
+    const total = await this.saveMatches(db, daily.matches);
+    if (daily.failedDates.length) throw new Error(`FOOTBALL_SYNC_INCOMPLETE: ${daily.failedDates.join(", ")}`);
     invalidateCompetitionCaches();
 
     try {

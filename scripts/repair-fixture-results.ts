@@ -16,7 +16,7 @@ async function main() {
   const groups = new Map<string, any[]>();
   for (const row of records) {
     const t = row.rawApiResponse?.tournament?.uniqueTournament?.id, s = row.rawApiResponse?.season?.id;
-    const key = t && s ? `/api/tournament/${t}/season/${s}/events/last/0` : `/api/match/${row.providerMatchId}`;
+    const key = `/api/match/${row.providerMatchId}`;
     groups.set(key, [...groups.get(key) ?? [], row]);
   }
   await db.collection("fixtureIntegrityRepairs").insertOne({ createdAt: now, reason: "REST-authority-20261207", before: records });

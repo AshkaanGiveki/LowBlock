@@ -66,6 +66,11 @@ async function persist() {
       expiresAt: new Date(Date.now() + 5 * 60000), source: "hosted-rest",
     } }, { upsert: true });
   }
+  for (const error of report.errors) {
+    if (error.message === "Incomplete or inconsistent schedule page") await db.collection("sportsApiDailyFixtures").updateOne(
+      { dateString: error.date }, { $set: { nextPage: 1, "data.complete": false } },
+    );
+  }
   await withMongoTransaction(async (tx, session) => {
     const reservation = await tx.collection<any>("hostedFixtureReservations").findOne({ _id: plan.id }, { session });
     if (!reservation || reservation.status !== "RESERVED") return;
@@ -78,9 +83,9 @@ async function persist() {
   const coverage = await db.collection<any>("sportsApiDailyFixtures").find({ dateString: { $in: dates } },
     { projection: { dateString: 1, nextPage: 1, totalPages: 1, "data.complete": 1 } }).toArray();
   await db.collection("syncRuns").insertOne({ provider: "sportsapi", mode: "hosted-rest-discovery", startedAt: new Date(plan.plannedAt),
-    finishedAt: new Date(), status: report.errors.length || coverage.some(x => !x.data?.complete) ? "PARTIAL" : "OK", listRequests: report.attempts, fixturesUpdated: imported, coverage, errors: report.errors });
+    finishedAt: new Date(), status: report.errors.length || report.pending?.length || coverage.some(x => !x.data?.complete) ? "PARTIAL" : "OK", listRequests: report.attempts, fixturesUpdated: imported, coverage, errors: report.errors });
   console.log(JSON.stringify({ imported, attempts: report.attempts, coverage, errors: report.errors }));
-  if (report.errors.length) process.exitCode = 1;
+  if (report.errors.length || report.pending?.length || coverage.some(x => !x.data?.complete)) process.exitCode = 1;
 }
 async function migrate() {
   const db = await getDb();
