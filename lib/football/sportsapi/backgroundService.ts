@@ -109,12 +109,18 @@ async function performActiveMatchSubscriptionSync(): Promise<void> {
     // Use only spare capacity, within the same total fixture/channel bound.
     // Retry missing rich channels once after finalization; no REST requests.
     for(const [channel,at] of finalReplayAt)if(now-at>LIVE_WINDOW_AFTER_MS)finalReplayAt.delete(channel);
-    const spare=MAX_TRACKED_MATCHES-trackedMatches.length;
+    // Reserve a small repair lane even on a busy matchday. Without this,
+    // filling the live watchlist to MAX_TRACKED_MATCHES could starve finished
+    // fixtures whose rich archive needs replay.
+    const spare=Math.max(4,MAX_TRACKED_MATCHES-trackedMatches.length);
     if(spare>0){
       const finals=await db.collection<any>("matches").find({
         provider:"sportsapi",duplicateOf:{$exists:false},rawApiResponse:{$exists:true},
         $nor:[{leagueCode:"TR_SC","rawApiResponse.league.id":207},...WOMENS_FIXTURE_MONGO_EXCLUSIONS],
-        status:"FINISHED",kickoffAt:{$gte:fromTime,$lte:new Date(now)}
+        // Keep a bounded repair horizon independent of the five-hour live
+        // subscription window. A worker outage can be discovered much later;
+        // finished matches with a score/incident mismatch must still replay.
+        status:"FINISHED",kickoffAt:{$gte:new Date(now-STALE_LIVE_RECOVERY_WINDOW_MS),$lte:new Date(now)}
       }).project({providerMatchId:1,homeGoals:1,awayGoals:1}).sort({kickoffAt:-1}).limit(64).toArray();
       const details=await db.collection<any>("matchDetails").find({provider:"sportsapi",matchId:{$in:finals.map(x=>String(x.providerMatchId))}},{projection:{matchId:1,lineups:1,stats:1}}).toArray();
       const byId=new Map(details.map(x=>[String(x.matchId),x]));
