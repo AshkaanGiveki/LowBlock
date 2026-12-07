@@ -45,7 +45,7 @@ async function repairMissingIncidents(db: any, now: Date): Promise<number> {
     // strong signal of a dropped snapshot. The endpoint is cheap and the
     // repair batch is capped, so prefer a complete no-goal archive over a
     // permanently uncertain one.
-    return goals < expectedGoals || (expectedGoals === 0 && incidents.length < 3);
+    return goals < expectedGoals || (expectedGoals === 0 && (incidents?.length ?? 0) < 3);
   }).slice(0, 4);
   if (!targets.length) return 0;
   const monitor = getMatchMonitorService();
