@@ -25,3 +25,10 @@ export function publicMatchScore(match: any, observation?: any) {
     away: observation.away ?? match.awayGoals ?? null,
   };
 }
+
+/** Audit a new final once after six hours, rather than polling it every hour. */
+export function nextRestResultCheck(match: { status: string; kickoffAt: Date | string }, now: Date) {
+  return new Date(match.status === "FINISHED"
+    ? Math.max(now.getTime() + 60 * 60_000, new Date(match.kickoffAt).getTime() + 6 * 60 * 60_000)
+    : now.getTime() + 15 * 60_000);
+}

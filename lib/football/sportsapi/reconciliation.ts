@@ -4,6 +4,7 @@ import { normalizeSportsApiMatch } from "./normalizer";
 import { SportsApiFootballProvider } from "./provider";
 import { flushFinishedMatchScoring } from "./scoringBatch";
 import { invalidateCompetitionCaches } from "@/lib/domain/cache";
+import { nextRestResultCheck } from "./authority";
 import { randomUUID } from "node:crypto";
 
 const MINUTE = 60_000;
@@ -59,8 +60,10 @@ export async function reconcileSportsApiResults(now = new Date()) {
         updated = await new SportsApiFootballProvider().saveMatches(db, matches, observedAt);
         const matched = matches.some((match: any) => match.providerMatchId === target.providerMatchId);
         const ids = matches.map((match: any) => match.providerMatchId);
-        if (ids.length) await db.collection("matches").updateMany({ provider: "sportsapi", providerMatchId: { $in: ids } },
-          { $set: { restNextCheckAt: new Date(now.getTime() + 60 * MINUTE) }, $unset: { restLastError: "", restNeedsDetail: "" } });
+        if (ids.length) await db.collection("matches").bulkWrite(matches.map(match => ({ updateOne: {
+          filter: { provider: "sportsapi", providerMatchId: match.providerMatchId },
+          update: { $set: { restNextCheckAt: nextRestResultCheck(match, now) }, $unset: { restLastError: "", restNeedsDetail: "" } },
+        } })), { ordered: false });
         if (!matched) await db.collection("matches").updateOne({ _id: target._id },
           { $set: { restNeedsDetail: true, restNextCheckAt: now } });
         invalidateCompetitionCaches();
