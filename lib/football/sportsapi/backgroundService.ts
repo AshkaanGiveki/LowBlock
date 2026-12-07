@@ -11,11 +11,15 @@ const finalReplayAt=new Map<string,number>();
 // Keep every currently live fixture ahead of the upcoming lineup watchlist.
 // The old 64-row query was applied before prioritisation, so a busy day could
 // evict live matches simply because many earlier kickoff rows existed.
-const MAX_TRACKED_MATCHES = 96;
+// SportsAPI plans enforce a per-connection channel budget. Keeping the
+// connection below 50 channels is more reliable than queueing hundreds of
+// subscriptions that the provider silently rejects. Rich archives are drained
+// through the reserved replay lane below.
+const MAX_TRACKED_MATCHES = 9;
 // Lineups are usually published about an hour before kickoff. Keep a wider
 // lineup watchlist within that focused window without subscribing to the
 // entire day's fixture slate.
-const MAX_LINEUP_TRACKED_MATCHES = 160;
+const MAX_LINEUP_TRACKED_MATCHES = MAX_TRACKED_MATCHES;
 const LIVE_WINDOW_BEFORE_MS = 90 * 60_000;
 const LIVE_WINDOW_AFTER_MS = 5 * 60 * 60_000;
 const STALE_LIVE_RECOVERY_WINDOW_MS = 72 * 60 * 60_000;
@@ -112,7 +116,7 @@ async function performActiveMatchSubscriptionSync(): Promise<void> {
     // Reserve a small repair lane even on a busy matchday. Without this,
     // filling the live watchlist to MAX_TRACKED_MATCHES could starve finished
     // fixtures whose rich archive needs replay.
-    const spare=Math.max(4,MAX_TRACKED_MATCHES-trackedMatches.length);
+    const spare=Math.max(3,MAX_TRACKED_MATCHES-trackedMatches.length);
     if(spare>0){
       const finals=await db.collection<any>("matches").find({
         provider:"sportsapi",duplicateOf:{$exists:false},rawApiResponse:{$exists:true},
