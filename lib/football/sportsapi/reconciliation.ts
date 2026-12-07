@@ -41,7 +41,11 @@ async function repairMissingIncidents(db: any, now: Date): Promise<number> {
     const rawAway = Number(raw.awayScore?.current ?? raw.awayScore?.normaltime ?? raw.awayScore);
     const expectedGoals = (Number.isFinite(storedHome) ? storedHome : (Number.isFinite(rawHome) ? rawHome : 0))
       + (Number.isFinite(storedAway) ? storedAway : (Number.isFinite(rawAway) ? rawAway : 0));
-    return goals < expectedGoals;
+    // If legacy rows lack a score field, a one- or two-row archive is still a
+    // strong signal of a dropped snapshot. The endpoint is cheap and the
+    // repair batch is capped, so prefer a complete no-goal archive over a
+    // permanently uncertain one.
+    return goals < expectedGoals || (expectedGoals === 0 && incidents.length < 3);
   }).slice(0, 4);
   if (!targets.length) return 0;
   const monitor = getMatchMonitorService();
