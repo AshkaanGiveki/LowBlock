@@ -8,7 +8,7 @@ import { isPredictionLocked } from "@/lib/domain/predictionLock";
 import { getDefendingChampionUserId } from "@/lib/awards/defendingChampion";
 import { hydrateMatchTeams } from "@/lib/football/intelligence/matchTeams";
 import { matchElapsed } from "@/lib/football/sportsapi/minute";
-import { fetchLineupsSnapshot, recoverMatchSnapshot } from "@/lib/football/sportsapi/lineupFallback";
+import { publicMatchScore } from "@/lib/football/sportsapi/authority";
 
 export const dynamic = "force-dynamic";
 
@@ -61,65 +61,18 @@ export async function GET(
       );
   }
 
-  // This request is read-only. A missing pre-match lineup may use the bounded
-  // WebSocket recovery path; all other live fields remain cache-backed.
-  let persistedDetails = match.provider === "sportsapi"
+  // Viewer requests read only persisted records; workers own all provider access.
+  const persistedDetails = match.provider === "sportsapi"
     ? await db.collection<any>("matchDetails").findOne(
         { matchId, provider: "sportsapi" },
         { projection: { score: 1, incidents: 1, stats: 1, lineups: 1, updatedAt: 1 } },
       )
     : null;
-  const kickoffAt = new Date(match.kickoffAt).getTime();
-  const lineupWindow = kickoffAt >= Date.now() - 3 * 60 * 60_000 && kickoffAt <= Date.now() + 90 * 60_000;
-  const needsLiveRecovery = match.provider === "sportsapi" && kickoffAt <= Date.now() &&
-    (!persistedDetails?.score || (persistedDetails.score.status === "SCHEDULED" && !persistedDetails.score.home && !persistedDetails.score.away) ||
-      !persistedDetails?.stats?.length || !persistedDetails?.incidents?.length);
-  if (needsLiveRecovery) {
-    const recovered = await recoverMatchSnapshot(matchId);
-    if (recovered) {
-      persistedDetails = {
-        ...(persistedDetails ?? { provider: "sportsapi", matchId }),
-        score: recovered.score,
-        incidents: recovered.incidents,
-        stats: recovered.stats,
-        lineups: recovered.lineups,
-        updatedAt: new Date(),
-      };
-      await db.collection<any>("matchDetails").updateOne(
-        { provider: "sportsapi", matchId },
-        { $set: { provider: "sportsapi", matchId, score: recovered.score, incidents: recovered.incidents, stats: recovered.stats, lineups: recovered.lineups, updatedAt: new Date() } },
-        { upsert: true },
-      );
-      await db.collection<any>("matches").updateOne(
-        { provider: "sportsapi", providerMatchId: matchId, status: { $nin: ["FINISHED", "CANCELLED", "POSTPONED"] } },
-        { $set: { status: recovered.score.status, homeGoals: recovered.score.home, awayGoals: recovered.score.away, providerMinute: recovered.score.providerMinute ?? null, elapsed: recovered.score.elapsed ?? null, updatedAt: new Date() } },
-      );
-    }
-  }
-  if (match.provider === "sportsapi" && lineupWindow && !persistedDetails?.lineups?.home?.players?.length && !persistedDetails?.lineups?.away?.players?.length) {
-    const lineups = await fetchLineupsSnapshot(matchId);
-    if (lineups) {
-      persistedDetails = { ...(persistedDetails ?? { provider: "sportsapi", matchId }), lineups, updatedAt: new Date() };
-      await db.collection<any>("matchDetails").updateOne(
-        { provider: "sportsapi", matchId },
-        { $set: { provider: "sportsapi", matchId, lineups, updatedAt: new Date() } },
-        { upsert: true },
-      );
-    }
-  }
-  const latestElapsed = matchElapsed(match, persistedDetails?.score);
+  const publicScore = publicMatchScore(match, persistedDetails?.score);
+  const latestElapsed = matchElapsed(match, publicScore);
   const liveDetails = persistedDetails ? {
     matchId,
-    score: {
-      home: persistedDetails.score?.home ?? match.homeGoals ?? null,
-      away: persistedDetails.score?.away ?? match.awayGoals ?? null,
-      status: persistedDetails.score?.status ?? match.status,
-      penalties: persistedDetails.score?.penalties,
-      period1: persistedDetails.score?.period1,
-      period2: persistedDetails.score?.period2,
-      statusDescription: persistedDetails.score?.statusDescription,
-      elapsed: latestElapsed,
-    },
+    score: { ...publicScore, elapsed: latestElapsed },
     incidents: persistedDetails.incidents ?? [],
     stats: persistedDetails.stats ?? [],
     lineups: persistedDetails.lineups ?? null,
