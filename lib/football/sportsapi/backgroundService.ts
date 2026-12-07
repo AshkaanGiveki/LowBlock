@@ -22,7 +22,7 @@ const MAX_TRACKED_MATCHES = 9;
 const MAX_LINEUP_TRACKED_MATCHES = MAX_TRACKED_MATCHES;
 const LIVE_WINDOW_BEFORE_MS = 90 * 60_000;
 const LIVE_WINDOW_AFTER_MS = 5 * 60 * 60_000;
-const STALE_LIVE_RECOVERY_WINDOW_MS = 72 * 60 * 60_000;
+const STALE_LIVE_RECOVERY_WINDOW_MS = 7 * 24 * 60 * 60_000;
 const SCORE_CHANNEL_QUIET_MS = 3 * 60_000;
 const MAX_SCORE_CHANNEL_REPLAYS_PER_SYNC = 4;
 const FINAL_RICH_REPLAY_RETRY_MS = 10 * 60_000;
@@ -125,7 +125,7 @@ async function performActiveMatchSubscriptionSync(): Promise<void> {
         // subscription window. A worker outage can be discovered much later;
         // finished matches with a score/incident mismatch must still replay.
         status:"FINISHED",kickoffAt:{$gte:new Date(now-STALE_LIVE_RECOVERY_WINDOW_MS),$lte:new Date(now)}
-      }).project({providerMatchId:1,homeGoals:1,awayGoals:1}).sort({kickoffAt:-1}).limit(64).toArray();
+      }).project({providerMatchId:1,homeGoals:1,awayGoals:1}).sort({kickoffAt:-1}).limit(500).toArray();
       const details=await db.collection<any>("matchDetails").find({provider:"sportsapi",matchId:{$in:finals.map(x=>String(x.providerMatchId))}},{projection:{matchId:1,lineups:1,stats:1}}).toArray();
       const byId=new Map(details.map(x=>[String(x.matchId),x]));
       let selected=0;
