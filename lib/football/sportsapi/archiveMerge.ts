@@ -36,13 +36,16 @@ export function mergeArchivedIncidents(previous:LiveIncident[]=[],incoming:LiveI
  for(const event of incoming)if(event?.id)events.set(event.id,event);
  return [...events.values()].sort((a,b)=>a.time-b.time||(a.addedTime??0)-(b.addedTime??0));
 }
-export function missingArchiveChannels(details:any):Array<"lineups"|"stats"|"incidents">{
+export function missingArchiveChannels(details:any, expectedScore?:{home?:number|null;away?:number|null}):Array<"lineups"|"stats"|"incidents">{
  const missing:Array<"lineups"|"stats"|"incidents">=[];
  if((details?.lineups?.home?.players?.length??0)<11||(details?.lineups?.away?.players?.length??0)<11)missing.push("lineups");
  if(!details?.stats?.some((g:any)=>g.items?.length))missing.push("stats");
  // A finished match with no incident archive is usually a dropped rich
  // channel, not an incident-free match. Replay it once so late goals,
  // substitutions and cards are not lost after a socket interruption.
- if(!Array.isArray(details?.incidents))missing.push("incidents");
+ const incidents=Array.isArray(details?.incidents)?details.incidents:[];
+ const goals=incidents.filter((event:any)=>String(event?.type??event?.incidentType??"").toLowerCase().includes("goal")).length;
+ const expectedGoals=(Number(expectedScore?.home)||0)+(Number(expectedScore?.away)||0);
+ if(!Array.isArray(details?.incidents) || goals<expectedGoals)missing.push("incidents");
  return missing;
 }
