@@ -134,7 +134,15 @@ export async function reconcileSportsApiResults(now = new Date()) {
         ] },
       ],
     }).sort({ restNextCheckAt: 1, kickoffAt: -1 }).limit(1).toArray();
-    const target = due[0];
+    // A started fixture left as SCHEDULED is the highest-risk stale state:
+    // prioritize it ahead of older unresolved rows so elapsed/status cannot
+    // remain hidden behind the normal historical queue.
+    const started = await db.collection<any>("matches").find({
+      provider: "sportsapi", duplicateOf: { $exists: false }, rawApiResponse: { $exists: true },
+      status: "SCHEDULED", kickoffAt: { $lt: now },
+      $or: [{ restNextCheckAt: { $exists: false } }, { restNextCheckAt: { $lte: now } }],
+    }).sort({ kickoffAt: 1 }).limit(1).toArray();
+    const target = started[0] ?? due[0];
     let updated = 0;
     if (target) {
       const raw = target.rawApiResponse?.event ?? target.rawApiResponse;
