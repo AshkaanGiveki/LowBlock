@@ -48,7 +48,7 @@ export async function reconcileSportsApiResults(now = new Date()) {
       provider: "sportsapi", duplicateOf: { $exists: false }, rawApiResponse: { $exists: true },
       status: "SCHEDULED", kickoffAt: { $lt: now },
       $or: [{ restNextCheckAt: { $exists: false } }, { restNextCheckAt: { $lte: now } }],
-    }).sort({ kickoffAt: 1 }).limit(1).toArray();
+    }).sort({ kickoffAt: -1 }).limit(1).toArray();
     const target = started[0] ?? due[0];
     let updated = 0;
     if (target) {
@@ -65,7 +65,7 @@ export async function reconcileSportsApiResults(now = new Date()) {
       const events = useGroup ? response.events ?? response.data?.events : event ? [event] : [];
       if (response.success === false || response.error || !Array.isArray(events)) {
         await db.collection("matches").updateOne({ _id: target._id }, { $set: {
-          restNextCheckAt: new Date(now.getTime() + (response.error?.code === 429 ? 60 : 15) * MINUTE),
+          restNextCheckAt: new Date(now.getTime() + 60 * MINUTE),
           restLastError: response.error?.message ?? "Invalid result response", restNeedsDetail: true,
         } });
       } else {
@@ -75,10 +75,22 @@ export async function reconcileSportsApiResults(now = new Date()) {
         const ids = matches.map((match: any) => match.providerMatchId);
         if (ids.length) await db.collection("matches").bulkWrite(matches.map(match => ({ updateOne: {
           filter: { provider: "sportsapi", providerMatchId: match.providerMatchId },
-          update: { $set: { restNextCheckAt: nextRestResultCheck(match, now) }, $unset: { restLastError: "", restNeedsDetail: "" } },
+          update: { $set: { restNextCheckAt: nextRestResultCheck(match, now) }, $unset: { restLastError: "", restNeedsDetail: "", restUnmatchedCount: "" } },
         } })), { ordered: false });
-        if (!matched) await db.collection("matches").updateOne({ _id: target._id },
-          { $set: { restNeedsDetail: true, restNextCheckAt: now } });
+        if (!matched) await db.collection("matches").updateOne({ _id: target._id }, {
+          $set: {
+            restNeedsDetail: true,
+            // A group response may legitimately omit the requested fixture, so
+            // allow one immediate detail lookup. If the detail response also
+            // cannot produce the matching supported event, back off for six
+            // hours instead of consuming the complete daily result allowance.
+            restNextCheckAt: new Date(now.getTime() + (useGroup ? 0 : 6 * 60) * MINUTE),
+            restLastError: useGroup
+              ? "Tournament response omitted target; detail verification required"
+              : "Provider detail did not return the matching supported fixture",
+          },
+          $inc: { restUnmatchedCount: 1 },
+        });
         invalidateCompetitionCaches();
       }
     }
