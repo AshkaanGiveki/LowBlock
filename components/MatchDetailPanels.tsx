@@ -10,6 +10,7 @@ import { comparisonShares } from "@/lib/football/intelligence/presentation";
 import { matchStatLabel } from "@/lib/football/intelligence/stat-labels";
 import { getLeague } from "@/lib/football/leagues";
 import type { LiveIncident, LiveStatGroup, LiveStatItem } from "@/lib/football/sportsapi/matchMonitor";
+import { compareIncidentChronology } from "@/lib/football/sportsapi/incidents";
 import type { MatchIntel } from "./MatchIntelligence";
 
 type Lang = "fa" | "en";
@@ -204,7 +205,7 @@ export function PremiumIncidents({events, ctx}: {events: LiveIncident[]; ctx: Co
     {id: "all", label: t("همه", "All")}, {id: "goal", label: t("گل‌ها", "Goals")},
     {id: "card", label: t("کارت‌ها", "Cards")}, {id: "substitution", label: t("تعویض‌ها", "Subs")},
   ] as const;
-  const shown = events.filter(event => filter === "all" || event.type === filter).sort((a,b) => (a.time ?? 0) - (b.time ?? 0) || (a.addedTime ?? 0) - (b.addedTime ?? 0));
+  const shown = events.filter(event => filter === "all" || event.type === filter).sort(compareIncidentChronology);
   const score = shown.reduce((last,event) => event.score ?? last, null as {home:number;away:number} | null);
   const eventColours = (event: LiveIncident) => event.type === "goal" ? "border-emerald-300/25 bg-emerald-300/10 text-emerald-200" : event.type === "card" ? (event.cardType === "red" ? "border-rose-300/25 bg-rose-300/10 text-rose-200" : "border-amber-300/25 bg-amber-300/10 text-amber-200") : event.type === "substitution" ? "border-sky-300/25 bg-sky-300/10 text-sky-200" : event.type === "var" ? "border-violet-300/25 bg-violet-300/10 text-violet-200" : "border-white/10 bg-white/[.04] text-white/70";
   return <section className="w-full overflow-hidden rounded-[1.5rem] border border-white/[.12] bg-[#0b151a] shadow-[0_24px_70px_rgba(0,0,0,.24)]">
@@ -219,7 +220,7 @@ export function MinimalIncidents({events, ctx}: {events: LiveIncident[]; ctx: Co
   const {t, language} = ctx;
   if (!events.length) return <Empty icon={Clock3} title={t("هنوز رویدادی ثبت نشده است", "No events recorded yet")} />;
   const filters = [{id:"all",label:t("همه","All")},{id:"goal",label:t("گل","Goals")},{id:"card",label:t("کارت","Cards")},{id:"substitution",label:t("تعویض","Subs")}] as const;
-  const shown = events.filter(event => filter === "all" || event.type === filter).sort((a,b) => (a.time ?? 0) - (b.time ?? 0) || (a.addedTime ?? 0) - (b.addedTime ?? 0));
+  const shown = events.filter(event => filter === "all" || event.type === filter).sort(compareIncidentChronology);
   const tone = (event: LiveIncident) => event.type === "goal" ? "text-emerald-300" : event.type === "card" ? (event.cardType === "red" ? "text-rose-300" : "text-amber-300") : event.type === "substitution" ? "text-sky-300" : event.type === "var" ? "text-violet-300" : "text-white/60";
   const card = (event: LiveIncident) => event.type === "goal" ? "bg-emerald-300" : event.type === "card" ? (event.cardType === "red" ? "bg-rose-400" : "bg-amber-300") : event.type === "substitution" ? "bg-sky-300" : "bg-white/35";
   return <section className="w-full overflow-hidden rounded-[1.25rem] border border-white/[.1] bg-[#0d171c]">
@@ -237,7 +238,7 @@ export function MinimalIncidentsV2({events, ctx}: {events: LiveIncident[]; ctx: 
   const {t, language} = ctx;
   if (!events.length) return <Empty icon={Clock3} title={t("هنوز رویدادی ثبت نشده است", "No events recorded yet")} />;
   const filters = [{id:"all",label:t("همه","All")},{id:"goal",label:t("گل","Goals")},{id:"card",label:t("کارت","Cards")},{id:"substitution",label:t("تعویض","Subs")}] as const;
-  const shown = events.filter(event => filter === "all" || event.type === filter).sort((a,b) => (a.time ?? 0) - (b.time ?? 0) || (a.addedTime ?? 0) - (b.addedTime ?? 0));
+  const shown = events.filter(event => filter === "all" || event.type === filter).sort(compareIncidentChronology);
   const iconTone = (event: LiveIncident) => event.type === "goal" ? "bg-emerald-300 text-[#071b13]" : event.type === "card" ? (event.cardType === "red" ? "bg-rose-400 text-white" : "bg-amber-300 text-[#261b00]") : event.type === "substitution" ? "bg-sky-300 text-[#071b13]" : "bg-white/20 text-white/80";
   return <section className="w-full overflow-hidden rounded-[1.25rem] border border-white/[.1] bg-[#0d171c]"><header className="border-b border-white/[.1] px-4 pb-3 pt-4 sm:px-7"><div className="flex items-center justify-between"><div><p className="text-[10px] font-black uppercase tracking-[.2em] text-emerald-300">{t("گزارش زنده", "LIVE FEED")}</p><h3 className="mt-1 text-base font-black">{t("رویدادهای مسابقه", "Match incidents")}</h3></div><Clock3 size={18} className="text-white/45" /></div><div className="mt-3 flex gap-1 overflow-x-auto">{filters.map(item => <button key={item.id} type="button" onClick={() => setFilter(item.id)} className={`shrink-0 rounded-full px-3 py-1 text-[10px] font-bold ${filter === item.id ? "bg-emerald-300 text-[#071b13]" : "bg-white/[.06] text-white/55"}`}>{item.label} <span className="opacity-60">{num(item.id === "all" ? events.length : events.filter(event => event.type === item.id).length,language)}</span></button>)}</div></header><div className="relative px-3 py-5 sm:px-8 sm:py-7"><div className="pointer-events-none absolute bottom-5 start-1/2 top-5 w-px -translate-x-1/2 bg-white/10" /><ol className="relative space-y-3">{shown.map((event,index) => { const {icon: Icon} = eventStyle(event); const home = event.isHome === true; const away = event.isHome === false; const team = home ? ctx.home : away ? ctx.away : null; const title = incidentTitle(event,t); if (event.type === "period" || event.type === "injury_time") return <li key={event.id ?? index} className="grid grid-cols-[minmax(0,1fr)_2.5rem_minmax(0,1fr)] items-center gap-2 py-2"><span className="h-px bg-white/10" /><span className="z-[1] rounded-full bg-[#0d171c] px-1 text-center text-[10px] font-black text-white/65">{event.type === "injury_time" ? `+${num(event.addedTime ?? event.time,language)}` : title}</span><span className="h-px bg-white/10" /></li>; const content = event.type === "substitution" ? <div><p className="text-xs font-semibold text-emerald-300"><ArrowUp size={12} className="me-1 inline" />{event.playerInName || t("ورود بازیکن", "Player on")}</p><p className="mt-0.5 text-xs font-semibold text-rose-300"><ArrowDown size={12} className="me-1 inline" />{event.playerOutName || t("خروج بازیکن", "Player off")}</p></div> : <div><p className="text-xs font-bold sm:text-sm">{event.playerName || title}</p>{event.playerName && <p className="mt-0.5 text-[10px] text-white/45">{title}{team ? ` · ${name(team,language)}` : ""}</p>}</div>; return <li key={event.id ?? index} className="grid min-h-12 grid-cols-[minmax(0,1fr)_2.5rem_2.5rem_minmax(0,1fr)] items-center gap-2 sm:gap-3"><div className={home ? "col-start-1 row-start-1 pe-2 text-end" : away ? "col-start-4 row-start-1 ps-2 text-start" : "col-span-2 col-start-2 row-start-1 text-center"}>{content}{event.assistName && <p className="mt-1 text-[10px] text-white/45">{t("پاس گل", "Assist")} · {event.assistName}</p>}</div><div className={(home ? "col-start-2" : away ? "col-start-3" : "col-start-2") + " row-start-1 z-[1] flex justify-center"}><span className={`grid size-8 place-items-center rounded-full border-4 border-[#0d171c] ${iconTone(event)}`}><Icon size={14} /></span></div><div className={(home ? "col-start-1 justify-self-start" : away ? "col-start-4 justify-self-end" : "col-start-3") + " row-start-1 z-[1] rounded-full border border-white/[.08] bg-[#172329] px-2 py-1 text-[10px] font-black tabular-nums text-white/75"}>{incidentMinute(event,language,t)}</div></li>;})}</ol></div></section>;
 }
@@ -248,7 +249,7 @@ export function ReferenceIncidents({events, ctx}: {events: LiveIncident[]; ctx: 
   const {t, language} = ctx;
   if (!events.length) return <Empty icon={Clock3} title={t("هنوز رویدادی ثبت نشده است", "No events recorded yet")} />;
   const filters = [{id:"all",label:t("همه","All")},{id:"goal",label:t("گل‌ها","Goals")},{id:"card",label:t("کارت‌ها","Cards")},{id:"substitution",label:t("تعویض‌ها","Subs")}] as const;
-  const shown = events.filter(event => filter === "all" || event.type === filter).sort((a,b) => (a.time ?? 0) - (b.time ?? 0) || (a.addedTime ?? 0) - (b.addedTime ?? 0));
+  const shown = events.filter(event => filter === "all" || event.type === filter).sort(compareIncidentChronology);
   const cardColour = (event: LiveIncident) => event.cardType === "red" ? "bg-rose-400" : "bg-amber-300";
   const renderEvent = (event: LiveIncident, home: boolean, index: number) => {
     const {icon: Icon} = eventStyle(event);
@@ -271,7 +272,7 @@ export function EditorialIncidents({events, ctx}: {events: LiveIncident[]; ctx: 
   const {t, language} = ctx;
   if (!events.length) return <Empty icon={Clock3} title={t("هنوز رویدادی ثبت نشده است", "No events recorded yet")} />;
   const filters = [{id:"all",label:t("همه","All")},{id:"goal",label:t("گل‌ها","Goals")},{id:"card",label:t("کارت‌ها","Cards")},{id:"substitution",label:t("تعویض‌ها","Subs")}] as const;
-  const shown = events.filter(event => filter === "all" || event.type === filter).sort((a,b) => (a.time ?? 0) - (b.time ?? 0) || (a.addedTime ?? 0) - (b.addedTime ?? 0));
+  const shown = events.filter(event => filter === "all" || event.type === filter).sort(compareIncidentChronology);
   const playerId = (event: LiveIncident) => Number((event.raw as any)?.player?.id ?? (event.raw as any)?.playerId ?? (event.raw as any)?.playerIn?.id ?? (event.raw as any)?.playerOut?.id) || null;
   const icon = (event: LiveIncident) => event.type === "goal" ? <SoccerBallIcon size={22} /> : event.type === "card" ? <span className={`block size-5 rounded-[4px] ${event.cardType === "red" ? "bg-rose-400" : "bg-amber-300"}`} /> : event.type === "substitution" ? <ArrowUpDown size={21} /> : event.type === "var" ? <Tv size={21} /> : <Flag size={20} />;
   const tone = (event: LiveIncident) => event.type === "goal" ? "text-emerald-300" : event.type === "card" ? (event.cardType === "red" ? "text-rose-300" : "text-amber-300") : event.type === "substitution" ? "text-sky-300" : "text-white/60";
@@ -282,7 +283,7 @@ export function CompactEditorialIncidents({events, ctx}: {events: LiveIncident[]
   const [filter, setFilter] = useState<"all" | "goal" | "card" | "substitution">("all");
   const {t, language} = ctx;
   const filters = [{id:"all",label:t("همه","All")},{id:"goal",label:t("گل‌ها","Goals")},{id:"card",label:t("کارت‌ها","Cards")},{id:"substitution",label:t("تعویض‌ها","Subs")}] as const;
-  const list = events.filter(event => filter === "all" || event.type === filter).sort((a,b) => (a.time ?? 0) - (b.time ?? 0));
+  const list = events.filter(event => filter === "all" || event.type === filter).sort(compareIncidentChronology);
   const playerId = (event: LiveIncident) => Number((event.raw as any)?.player?.id ?? (event.raw as any)?.playerId) || null;
   const icon = (event: LiveIncident) => event.type === "goal" ? <SoccerBallIcon size={18} /> : event.type === "card" ? <span className={`block size-4 rounded-[3px] ${event.cardType === "red" ? "bg-rose-400" : "bg-amber-300"}`} /> : event.type === "substitution" ? <ArrowUpDown size={18} /> : <Flag size={17} />;
   const renderSide = (event: LiveIncident, home: boolean, index: number) => {

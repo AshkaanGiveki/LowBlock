@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { publicMatchScore, restResultFingerprint, nextRestResultCheck } from "@/lib/football/sportsapi/authority";
 const fixture = { status: "LIVE", kickoffAt: new Date(0), homeGoals: 1, awayGoals: 1 };
 describe("REST result authority", () => {
-  it("keeps a WebSocket final provisional until REST verifies the result", () => {
-    expect(publicMatchScore(fixture, { home: 2, away: 1, status: "FINISHED" })).toMatchObject({ status: "LIVE", home: 2, away: 1 });
+  it("displays the observed final with verification pending", () => {
+    expect(publicMatchScore(fixture, { home: 2, away: 1, status: "FINISHED" })).toMatchObject({ status: "FINISHED", home: 2, away: 1, resultPendingVerification: true });
   });
   it("never lets stale socket scores change a REST-confirmed stoppage-time winner", () => {
     expect(publicMatchScore({ ...fixture, status: "FINISHED", homeGoals: 2 }, { status: "FINISHED", home: 1, away: 1 })).toMatchObject({ status: "FINISHED", home: 2, away: 1 });

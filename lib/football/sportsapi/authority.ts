@@ -5,7 +5,7 @@ export function restResultFingerprint(match: { status: string; homeGoals: number
     ? JSON.stringify([match.status, match.homeGoals, match.awayGoals]) : null;
 }
 
-/** Live socket observations may enrich display but never declare a final. */
+/** Display the observed whistle independently of canonical result settlement. */
 export function publicMatchScore(match: any, observation?: any) {
   const terminal = ["FINISHED", "VOID", "CANCELLED", "POSTPONED"].includes(match.status);
   const future = new Date(match.kickoffAt).getTime() > Date.now();
@@ -17,10 +17,13 @@ export function publicMatchScore(match: any, observation?: any) {
     providerMinute: match.providerMinute,
     penalties: { home: match.homePenaltyGoals ?? null, away: match.awayPenaltyGoals ?? null },
   };
+  const observedFinal = ["FINISHED", "FT", "AET", "AP"].includes(observation.status);
+  const hasFinalScore = Number.isInteger(observation.home) && observation.home >= 0 &&
+    Number.isInteger(observation.away) && observation.away >= 0;
   return {
     ...observation,
-    // A socket's final whistle remains provisional until REST confirms it.
-    status: ["FINISHED", "FT", "AET", "AP"].includes(observation.status) ? "LIVE" : observation.status === "SCHEDULED" ? match.status : observation.status,
+    resultPendingVerification: observedFinal && hasFinalScore,
+    status: observedFinal ? (hasFinalScore ? "FINISHED" : "LIVE") : observation.status === "SCHEDULED" ? match.status : observation.status,
     home: observation.home ?? match.homeGoals ?? null,
     away: observation.away ?? match.awayGoals ?? null,
   };
