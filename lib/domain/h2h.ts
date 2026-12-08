@@ -218,7 +218,7 @@ async function hasCompleteWeeklyDiscovery(db: Db, week: H2HWeek) {
 
 async function eligibleUsers(db: Db, ids: string[], weekKey: string) {
   const objectIds = ids.filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id));
-  const users = await db.collection<any>("users").find({ _id: { $in: objectIds } }, {
+  const usersRequest = db.collection<any>("users").find({ _id: { $in: objectIds } }, {
     projection: { h2hOptOut: 1, h2hOptOutEffectiveWeekKey: 1 },
   }).toArray();
   const byId = new Map(users.map((user) => [String(user._id), user]));
@@ -416,7 +416,7 @@ export async function settleH2HLeagues(db: Db, weekKey = getH2HWeek().key) {
 
 /** Rebuild the persisted H2H rows for one active league after new results arrive. */
 export async function refreshH2HLeagueResults(db: Db, league: any) {
-  const standings = await calculateH2HStandings(db, league);
+  const standingsRequest = calculateH2HStandings(db, league);
   const fixtureIds = league.slates.flatMap((slate: H2HSlate) => slate.fixtureIds);
   const matches = await db.collection<any>("matches").find({ providerMatchId: { $in: fixtureIds } }, { projection: { providerMatchId: 1, status: 1, homeGoals: 1, awayGoals: 1 } }).toArray();
   const byMatch = new Map(matches.map((match) => [String(match.providerMatchId), match]));
@@ -572,14 +572,16 @@ export async function getViewerH2HTodayMatch(db: Db, userId: string, now = new D
 export async function publicH2HLeague(db: Db, league: any, viewerId: string) {
   const standings = await calculateH2HStandings(db, league);
   const users = await db.collection<any>("users").find({ _id: { $in: league.players.filter(ObjectId.isValid).map((id: string) => new ObjectId(id)) } }, { projection: { username: 1, avatarUrl: 1 } }).toArray();
-  const userById = new Map(users.map((user) => [String(user._id), user]));
   const fixtureIds = league.slates.flatMap((slate: H2HSlate) => slate.fixtureIds);
-  const [predictions, revealed, matchRows, goldPicks] = await Promise.all([
+  const [standings, users, predictions, revealed, matchRows, goldPicks] = await Promise.all([
+    standingsRequest,
+    usersRequest,
     db.collection<any>("predictions").find({ userId: viewerId, matchId: { $in: fixtureIds } }, { projection: { matchId: 1, homeGoals: 1, awayGoals: 1 } }).toArray(),
     db.collection<any>("predictions").find({ userId: { $in: league.players }, matchId: { $in: fixtureIds } }, { projection: { userId: 1, matchId: 1, homeGoals: 1, awayGoals: 1 } }).toArray(),
     db.collection<any>("matches").find({ provider: "sportsapi", providerMatchId: { $in: fixtureIds } }, { projection: { providerMatchId: 1, status: 1, homeGoals: 1, awayGoals: 1 } }).toArray(),
     db.collection<any>("h2hGoldPicks").find({ leagueId: league._id }, { projection: { userId: 1, matchday: 1, matchId: 1 } }).toArray(),
   ]);
+  const userById = new Map(users.map((user) => [String(user._id), user]));
   const matchById = new Map(matchRows.map((match) => [String(match.providerMatchId), match]));
   const centralIds = [...new Set(league.slates.flatMap((slate: H2HSlate) => slate.fixtures.flatMap((fixture) => [fixture.homeTeam?.centralTeamId, fixture.awayTeam?.centralTeamId]).filter(Boolean)))];
   const centralRows = centralIds.length
@@ -634,6 +636,6 @@ export async function publicH2HLeague(db: Db, league: any, viewerId: string) {
     players: league.players.map((id: string) => ({ userId: id, username: userById.get(id)?.username ?? "LowBlock Player", avatarUrl: userById.get(id)?.avatarUrl ?? null })),
     standings: standings.map(({ slateScores: _slateScores, ...row }: any) => ({ ...row, username: userById.get(row.userId)?.username ?? "LowBlock Player", avatarUrl: userById.get(row.userId)?.avatarUrl ?? null })),
     h2hMatches,
-    slates: league.slates.map((slate: H2HSlate) => ({ ...slate, sourceDate: appScheduleDateKey(new Date(slate.firstKickoffAt)), fixtures: slate.fixtures.map((fixture) => { const homeLogo = centralLogos.get(fixture.homeTeam?.centralTeamId) || fixture.homeTeam?.logoUrl || null; const awayLogo = centralLogos.get(fixture.awayTeam?.centralTeamId) || fixture.awayTeam?.logoUrl || null; return { ...fixture, homeTeam: { ...canonicalTeam(fixture.homeTeam), logo: homeLogo, logoUrl: homeLogo }, awayTeam: { ...canonicalTeam(fixture.awayTeam), logo: awayLogo, logoUrl: awayLogo }, kickoffAt: fixture.kickoffAt, prediction: predictions.find((p) => String(p.matchId) === fixture.matchId) ?? null, opponentPredictions: new Date() >= new Date(fixture.kickoffAt) ? revealed.filter((p) => String(p.matchId) === fixture.matchId && String(p.userId) !== viewerId) : [], isGold: goldBySlate.get(slate.matchday) === fixture.matchId }; }) })),
+    slates: league.slates.map((slate: H2HSlate) => ({ ...slate, sourceDate: slate.sourceDate || (kickoff(slate.firstKickoffAt) ? appScheduleDateKey(kickoff(slate.firstKickoffAt)!) : providerWeekDateKeys(new Date(league.startsAt))[slate.matchday - 1]), fixtures: slate.fixtures.map((fixture) => { const homeLogo = centralLogos.get(fixture.homeTeam?.centralTeamId) || fixture.homeTeam?.logoUrl || null; const awayLogo = centralLogos.get(fixture.awayTeam?.centralTeamId) || fixture.awayTeam?.logoUrl || null; return { ...fixture, homeTeam: { ...canonicalTeam(fixture.homeTeam), logo: homeLogo, logoUrl: homeLogo }, awayTeam: { ...canonicalTeam(fixture.awayTeam), logo: awayLogo, logoUrl: awayLogo }, kickoffAt: fixture.kickoffAt, prediction: predictions.find((p) => String(p.matchId) === fixture.matchId) ?? null, opponentPredictions: new Date() >= new Date(fixture.kickoffAt) ? revealed.filter((p) => String(p.matchId) === fixture.matchId && String(p.userId) !== viewerId) : [], isGold: goldBySlate.get(slate.matchday) === fixture.matchId }; }) })),
   };
 }
