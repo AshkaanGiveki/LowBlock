@@ -7,6 +7,19 @@ const number = (value: unknown): number | null => {
 };
 const person = (p: any): string | undefined => typeof p === "string" ? p : p?.name ?? p?.shortName;
 
+/** End-of-period markers follow every incident in that period's added time. */
+export function compareIncidentChronology(a: LiveIncident, b: LiveIncident): number {
+  const phase = (event: LiveIncident) => {
+    if (event.isPenaltyShootout) return 4;
+    if (event.type === "period" && /\b(?:ht|ft|aet)\b|half.?time|full.?time|ended/i.test(event.detail ?? "")) return 3;
+    if (event.type === "injury_time") return 1;
+    return (event.addedTime ?? 0) > 0 ? 2 : 0;
+  };
+  return Number(Boolean(a.isPenaltyShootout)) - Number(Boolean(b.isPenaltyShootout)) ||
+    (a.time ?? 0) - (b.time ?? 0) || phase(a) - phase(b) ||
+    (a.addedTime ?? 0) - (b.addedTime ?? 0);
+}
+
 /** Return null for an invalid envelope, [] for an explicitly empty snapshot. */
 export function normalizeIncidents(payload: any): LiveIncident[] | null {
   let root = payload;
@@ -38,7 +51,7 @@ export function normalizeIncidents(payload: any): LiveIncident[] | null {
       detail: raw.text ?? raw.incidentClass ?? raw.description, isPenaltyShootout: shootout, raw,
     });
   }
-  return [...new Map(result.map(event => [event.id, event])).values()].sort((a, b) => a.time - b.time || (a.addedTime ?? 0) - (b.addedTime ?? 0));
+  return [...new Map(result.map(event => [event.id, event])).values()].sort(compareIncidentChronology);
 }
 
 /** Stable provider IDs avoid missing icons when abbreviated names differ. */
