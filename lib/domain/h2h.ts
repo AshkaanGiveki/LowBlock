@@ -218,7 +218,7 @@ async function hasCompleteWeeklyDiscovery(db: Db, week: H2HWeek) {
 
 async function eligibleUsers(db: Db, ids: string[], weekKey: string) {
   const objectIds = ids.filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id));
-  const usersRequest = db.collection<any>("users").find({ _id: { $in: objectIds } }, {
+  const users = await db.collection<any>("users").find({ _id: { $in: objectIds } }, {
     projection: { h2hOptOut: 1, h2hOptOutEffectiveWeekKey: 1 },
   }).toArray();
   const byId = new Map(users.map((user) => [String(user._id), user]));
@@ -416,7 +416,7 @@ export async function settleH2HLeagues(db: Db, weekKey = getH2HWeek().key) {
 
 /** Rebuild the persisted H2H rows for one active league after new results arrive. */
 export async function refreshH2HLeagueResults(db: Db, league: any) {
-  const standingsRequest = calculateH2HStandings(db, league);
+  const standings = await calculateH2HStandings(db, league);
   const fixtureIds = league.slates.flatMap((slate: H2HSlate) => slate.fixtureIds);
   const matches = await db.collection<any>("matches").find({ providerMatchId: { $in: fixtureIds } }, { projection: { providerMatchId: 1, status: 1, homeGoals: 1, awayGoals: 1 } }).toArray();
   const byMatch = new Map(matches.map((match) => [String(match.providerMatchId), match]));
@@ -570,8 +570,8 @@ export async function getViewerH2HTodayMatch(db: Db, userId: string, now = new D
 }
 
 export async function publicH2HLeague(db: Db, league: any, viewerId: string) {
-  const standings = await calculateH2HStandings(db, league);
-  const users = await db.collection<any>("users").find({ _id: { $in: league.players.filter(ObjectId.isValid).map((id: string) => new ObjectId(id)) } }, { projection: { username: 1, avatarUrl: 1 } }).toArray();
+  const standingsRequest = calculateH2HStandings(db, league);
+  const usersRequest = db.collection<any>("users").find({ _id: { $in: league.players.filter(ObjectId.isValid).map((id: string) => new ObjectId(id)) } }, { projection: { username: 1, avatarUrl: 1 } }).toArray();
   const fixtureIds = league.slates.flatMap((slate: H2HSlate) => slate.fixtureIds);
   const [standings, users, predictions, revealed, matchRows, goldPicks] = await Promise.all([
     standingsRequest,
