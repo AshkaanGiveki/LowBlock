@@ -169,25 +169,22 @@ export async function reserveSportsApiQuotaBatch(
 }
 
 /**
- * REST is the source for discovery and on-demand resources. The provider's
+ * REST is restricted to fixture discovery and scheduled batch result imports. The provider's
  * documented WebSocket surface is a realtime stream, not a REST proxy.
  */
 export async function fetchSportsApi<T>(
   path: string,
   params: Record<string, string> = {},
-  purpose?: "detail-recovery",
+  _purpose?: "detail-recovery",
 ): Promise<SportsApiRestResponse<T>> {
+  // Only dated fixture schedules and the provider's fixture-list cross-check
+  // use REST. Live match details and tournament metadata come from persisted socket data.
+  if (!/^\/api\/schedule\/\d{4}-\d{2}-\d{2}$/.test(path) && path !== "/today") {
+    return { success: false, events: [], error: { code: 403, message: "REST endpoint disabled by LowBlock request policy" } };
+  }
   const startedAt = performance.now();
   const url = new URL(`${env.SPORTSAPI_BASE_URL}${path}`);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-
-  // Every caller, including external hosted-sync reservations, uses the same
-  // database counter before a provider request. Never make an unreserved call.
-  const core = purpose === "detail-recovery" || /\/(schedule\/|match\/\d+$|events\/last\/|today$)/.test(path);
-  if (!core) {
-    const quota = await getSportsApiQuota();
-    if ((quota.remaining ?? 0) <= 40) return { success: false, error: { code: 429, message: "REST budget reserved for fixture discovery and final results" } };
-  }
   const reservation = await reserveSportsApiQuotaBatch(1, "lowblock-rest");
   if (!reservation.allowed) {
     return {
