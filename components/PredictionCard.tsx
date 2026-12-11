@@ -592,13 +592,13 @@ function MatchStatusBadge({
     return (
       <span className="inline-flex items-center gap-2 rounded-full border border-red-400/45 bg-red-500/12 px-3 py-1.5 text-red-100 shadow-[0_0_22px_rgba(248,113,113,.12)]">
         <span className="relative flex h-2.5 w-2.5">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-300 opacity-75" />
+          <span className="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-red-300 opacity-75" />
           <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-400" />
         </span>
         <b className="tracking-[.12em]">LIVE</b>
         <strong className="text-sm text-white">{result}</strong>
         {elapsed != null && (
-          <small data-testid="match-live-minute" dir="ltr" className="rounded-md bg-white/10 px-1.5 py-0.5 font-black">
+          <small data-testid="match-live-minute" dir="ltr" className="rounded-full bg-red-200/15 px-2 py-0.5 font-black tabular-nums text-red-100">
             {formatNumber(elapsed, language)}′
           </small>
         )}
