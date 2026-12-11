@@ -3,7 +3,7 @@ import type { Db } from "mongodb";
 import { COMPETITION_MAPPINGS } from "@/lib/football/competitionMapping";
 import { getLeague } from "@/lib/football/leagues";
 import { fetchSportsApi } from "@/lib/football/sportsapi/rest";
-import { getSportsApiTournamentSeasons } from "@/lib/football/sportsapi/rest";
+import { appDateKey, appLocalDateTimeToUtc } from "@/lib/football/scheduleWindow";
 
 export type VerifiedStandingRow = {
   rank: number;
@@ -78,20 +78,22 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
   if (process.env.SPORTSAPI_STANDINGS_SYNC_ENABLED !== "true" || process.env.NEXT_PUBLIC_LOWBLOCK_PREVIEW === "true" || !process.env.SPORTSAPI_API_KEY) {
     return { enabled: false, requests: 0, updated: 0 };
   }
-  const today = now.toISOString().slice(0, 10);
-  const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
-  const dayEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 2));
+  const today = appDateKey(now);
+  const todayStart = appLocalDateTimeToUtc(today);
+  const dayStart = new Date(todayStart.getTime() - 86_400_000);
+  const dayEnd = new Date(todayStart.getTime() + 86_400_000);
   const upcoming = await db.collection<any>("matches").find(
     {
       provider: "sportsapi",
       duplicateOf: { $exists: false }, rawApiResponse: { $exists: true }, $nor: [{ leagueCode: "TR_SC", "rawApiResponse.league.id": 207 }, ...WOMENS_FIXTURE_MONGO_EXCLUSIONS],
       kickoffAt: { $gte: dayStart, $lt: dayEnd },
+      $or: [{ kickoffAt: { $gte: todayStart }, status: { $nin: ["VOID","CANCELLED","POSTPONED"] } }, { kickoffAt: { $lt: todayStart }, status: "FINISHED" }],
     },
-    { projection: { leagueCode: 1, seasonStartYear: 1 } },
+    { projection: { leagueCode: 1, seasonStartYear: 1, kickoffAt: 1, "rawApiResponse.season": 1, "rawApiResponse.event.season": 1 } },
   ).sort({ kickoffAt: 1 }).limit(500).toArray();
   const eligible = new Set(COMPETITION_MAPPINGS.map((entry) => entry.code));
   const byLeague = new Map<string, number>();
-  const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const fixtureSeasons = new Map<string, any>();
   const tomorrowStart = new Date(todayStart.getTime() + 86_400_000);
   const yesterdayStart = new Date(todayStart.getTime() - 86_400_000);
   // Process competitions with fixtures today first. The provider returns a
@@ -115,7 +117,9 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
       ? null
       : kickoff.getUTCMonth() >= 6 ? kickoffYear : kickoffYear - 1;
     const seasonYear = Number.isInteger(match.seasonStartYear) ? match.seasonStartYear : derivedSeasonYear;
-    if (seasonYear != null) byLeague.set(match.leagueCode, seasonYear);
+    if (seasonYear != null && !byLeague.has(match.leagueCode)) byLeague.set(match.leagueCode, seasonYear);
+    const season = match.rawApiResponse?.event?.season ?? match.rawApiResponse?.season;
+    if (season?.id && season?.year && !fixtureSeasons.has(match.leagueCode)) fixtureSeasons.set(match.leagueCode, season);
   }
   let requests = 0;
   let updated = 0;
@@ -129,33 +133,7 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
     if (season?.id && cachedSeasonStart !== seasonYear && cachedSeasonStart !== seasonYear % 100) {
       season = null;
     }
-    // A fresh deployment may not have the season cache yet. Resolve it once
-    // from the provider rather than silently skipping the competition.
-    if (!season?.id) {
-      const seasonsResponse = await getSportsApiTournamentSeasons(mapping.sportsApiUniqueTournamentId);
-      const seasonsPayload = seasonsResponse as any;
-      const seasons = seasonsPayload?.seasons ?? seasonsPayload?.data ?? [];
-      const matching = Array.isArray(seasons)
-        ? seasons.find((candidate: any) => {
-            const start = Number(String(candidate?.year ?? "").split("/")[0]);
-            return start === seasonYear || start === seasonYear % 100;
-          }) ?? seasons[0]
-        : null;
-      if (matching?.id) {
-        season = {
-          tournamentId: mapping.sportsApiUniqueTournamentId,
-          id: matching.id,
-          name: matching.name,
-          year: matching.year,
-          cachedAt: now.getTime(),
-        };
-        await db.collection("sportsApiSeasons").updateOne(
-          { tournamentId: mapping.sportsApiUniqueTournamentId },
-          { $set: season },
-          { upsert: true },
-        );
-      }
-    }
+    if (!season?.id) season = fixtureSeasons.get(leagueCode);
     const seasonStart = Number(String(season?.year ?? "").split("/")[0]);
     if (!season?.id || (seasonStart !== seasonYear && seasonStart !== seasonYear % 100)) continue;
     const dailyKey = today + ":" + leagueCode;
@@ -184,7 +162,7 @@ export async function syncVerifiedSportsApiStandings(db: Db, now = new Date()) {
     if (!reservation.upsertedCount && !reservation.modifiedCount) continue;
     requests++;
     const response = await fetchSportsApi<any>(
-      "/api/tournament/" + mapping.sportsApiUniqueTournamentId + "/season/" + season.id + "/standings",
+      "/api/tournament/" + mapping.sportsApiUniqueTournamentId + "/season/" + season.id + "/standings", {}, "standings-sync",
     );
     const rows = parseProviderStandings(response);
     if (!rows) {
