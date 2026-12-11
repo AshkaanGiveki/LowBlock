@@ -164,6 +164,20 @@ export async function runWorkerCycle() {
     }
     h2h = (daily as any)?.h2h ?? null;
   }
+  if (process.env.SPORTSAPI_STANDINGS_SYNC_ENABLED === "true") {
+    const db = await getDb();
+    const standingsRunKey = `daily-standings:${today}`;
+    if (await claimRun(db, standingsRunKey)) {
+      try {
+        const { syncVerifiedSportsApiStandings } = await import("@/lib/football/intelligence/standings");
+        const standings = await syncVerifiedSportsApiStandings(db, cycleStartedAt);
+        await finishRun(db, standingsRunKey, "DONE", standings);
+        console.info("lowblock.standings.daily", standings);
+      } catch (error) {
+        await finishRun(db, standingsRunKey, "FAILED", undefined, error);
+      }
+    }
+  }
   // Publishing is not restricted to the early daily data-sync window.
   // At Friday noon the competition week rolls over, and the next day only
   // becomes eligible for preview once its matches enter the public window.
