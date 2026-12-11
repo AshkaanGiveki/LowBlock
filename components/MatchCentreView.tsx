@@ -71,7 +71,7 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
   const scoreAway = live?.score?.away ?? match?.awayGoals;
   const penHome = live?.score?.penalties?.home ?? match?.homePenaltyGoals;
   const penAway = live?.score?.penalties?.away ?? match?.awayPenaltyGoals;
-  const elapsed = liveMatchMinute(status, live?.score?.elapsed ?? match?.elapsed);
+  const elapsed = liveMatchMinute(status, live?.score ? live.score.elapsed : match?.elapsed);
   const statusLabel = phase === "finished" ? t("پایان مسابقه", "Full time")
     : phase === "other" ? status === "POSTPONED" ? t("به تعویق افتاده", "Postponed") : t("مسابقه متوقف شده", "Match unavailable")
     : phase === "live" ? ["PAUSED", "HT", "BREAK"].includes(status) ? t("وقفه", "Break") : status === "SUSPENDED" ? t("متوقف", "Suspended") : t("زنده", "Live")
@@ -148,7 +148,7 @@ export function MatchCentreView({ match, info, selected, onSelect, loading, erro
               (phase === "live" && !stale && !error ? "border-[#52ef84]/35 bg-[#176138]/35 text-[#74f29a]" : "border-white/10 bg-white/5 text-white/70")}>
               {phase === "live" && <span aria-hidden="true" className={"size-1.5 shrink-0 rounded-full " + (!stale && !error ? "bg-[#65f498] motion-safe:animate-pulse" : "bg-white/35")} />}
               <span>{phase === "scheduled" ? date(match.kickoffAt,language,true) || statusLabel : statusLabel}</span>
-              {elapsed !== null && <span data-testid="match-live-minute" dir="ltr">{num(elapsed,language)}′</span>}
+              {elapsed !== null && <span data-testid="match-live-minute" dir="ltr" className="rounded-full bg-emerald-300/15 px-2 py-0.5 font-bold tabular-nums text-emerald-200">{num(elapsed,language)}′</span>}
             </bdi>
             {penHome != null && penAway != null && <p className="mt-1 text-[10px] text-white/70">{t("پنالتی","Pens")} <bdi dir="ltr">{num(penHome,language)} – {num(penAway,language)}</bdi></p>}
           </div>
