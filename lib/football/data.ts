@@ -15,7 +15,7 @@ import {
   IMPORTANT_NATIONAL_TEAM_NAMES,
 } from "@/lib/football/leagues";
 import { appMatchesPageBounds } from "./scheduleWindow";
-import { matchElapsed } from "./sportsapi/minute";
+import { matchElapsed, validMatchMinute } from "./sportsapi/minute";
 
 export type MatchRecord = {
   _id?: unknown;
@@ -297,7 +297,9 @@ async function getMatchesPageUncached(
       matchday: match.matchday,
       kickoffAt: new Date(match.kickoffAt).toISOString(),
       status: score.status,
-      elapsed: matchElapsed(match, score),
+      elapsed: match.provider === "sportsapi" && score.status === "LIVE"
+        ? validMatchMinute(byId.get(match.providerMatchId)?.websocketMinute)
+        : matchElapsed(match, score),
       homeGoals: score.home,
       awayGoals: score.away,
       homeTeam: {
