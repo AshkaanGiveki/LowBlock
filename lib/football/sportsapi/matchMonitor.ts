@@ -17,6 +17,7 @@ export type LiveMatchScore = {
   elapsed: number | null;
   statusDescription?: string;
   providerMinute?: number | null;
+  websocketMinute?: number | null;
   clockPeriod?: string;
 };
 
@@ -163,6 +164,8 @@ function applyProviderMinute(score: LiveMatchScore, event: any, previousStatus: 
     // A score delta can arrive before the full status snapshot after restart.
     score.providerMinute = minute;
   }
+  if (score.status !== "LIVE" || previousStatus !== "LIVE" || (period && score.clockPeriod && period !== score.clockPeriod)) score.websocketMinute = null;
+  if (score.status === "LIVE" && minute !== null) score.websocketMinute = minute;
   score.clockPeriod = period ?? (previousStatus === score.status ? score.clockPeriod : undefined);
 }
 
