@@ -175,11 +175,13 @@ export async function reserveSportsApiQuotaBatch(
 export async function fetchSportsApi<T>(
   path: string,
   params: Record<string, string> = {},
-  _purpose?: "detail-recovery",
+  purpose?: "detail-recovery" | "standings-sync",
 ): Promise<SportsApiRestResponse<T>> {
   // Only dated fixture schedules and the provider's fixture-list cross-check
   // use REST. Live match details and tournament metadata come from persisted socket data.
-  if (!/^\/api\/schedule\/\d{4}-\d{2}-\d{2}$/.test(path) && path !== "/today") {
+  const scheduledStandings = purpose === "standings-sync" &&
+    /^\/api\/tournament\/\d+\/season\/\d+\/standings$/.test(path);
+  if (!scheduledStandings && !/^\/api\/schedule\/\d{4}-\d{2}-\d{2}$/.test(path) && path !== "/today") {
     return { success: false, events: [], error: { code: 403, message: "REST endpoint disabled by LowBlock request policy" } };
   }
   const startedAt = performance.now();
