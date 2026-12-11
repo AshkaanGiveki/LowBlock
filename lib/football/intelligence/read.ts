@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db/mongo";
 import { hydrateMatchTeams } from "./matchTeams";
-import { matchElapsed } from "../sportsapi/minute";
+import { matchElapsed, validMatchMinute } from "../sportsapi/minute";
 
 
 /**
@@ -98,7 +98,9 @@ export async function readMatchIntelligence(
     const local = historical?.local ?? null;
     const providerHistory = match.provider === "sportsapi" ? historical?.providerHistory ?? null : null;
     const score = publicMatchScore(match, snapshot?.score);
-    const elapsed = matchElapsed(match, score);
+    const elapsed = match.provider === "sportsapi" && score.status === "LIVE"
+      ? validMatchMinute(snapshot?.score?.websocketMinute)
+      : matchElapsed(match, score);
     score.elapsed = elapsed;
     const { providerMinute, rawApiResponse, ...publicMatch } = match;
     const publicMatchPayload = futureKickoff
