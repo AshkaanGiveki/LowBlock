@@ -39,6 +39,23 @@ export type MatchRecord = {
   rawApiResponse?: unknown;
 };
 
+async function assignPublicIds(db: Awaited<ReturnType<typeof getDb>>, rows: MatchRecord[]) {
+  const missing = rows.filter((row) => row.publicMatchId == null && row._id);
+  if (!missing.length) return rows;
+  const matches = db.collection<MatchRecord>("matches");
+  const counters = db.collection<{ _id: string; next: number }>("counters");
+  const max = await matches.findOne({}, { sort: { publicMatchId: -1 }, projection: { publicMatchId: 1 } });
+  const initial = Math.max(10000, Number(max?.publicMatchId || 0) + 1);
+  await counters.updateOne({ _id: "matches:publicMatchId" }, { $max: { next: initial } }, { upsert: true });
+  for (const row of missing) {
+    const counter = await counters.findOneAndUpdate({ _id: "matches:publicMatchId" }, { $inc: { next: 1 } }, { returnDocument: "before" });
+    const publicMatchId = Number(counter?.next ?? initial);
+    const result = await matches.updateOne({ _id: row._id as any, publicMatchId: { $exists: false } }, { $set: { publicMatchId, updatedAt: new Date() } });
+    if (result.modifiedCount) row.publicMatchId = publicMatchId;
+  }
+  return rows;
+}
+
 const getCachedMatches = unstable_cache(
   async (
     leagueCode: string,
@@ -90,7 +107,7 @@ const getCachedMatches = unstable_cache(
     // Cache-only request path: an empty match feed must not trigger SportsAPI
     // discovery from a page view. Only scheduled workers may use REST quota.
 
-    return rows;
+    return assignPublicIds(db, rows);
   },
   ["lowblock-matches"],
   { revalidate: 60, tags: ["matches"] },
@@ -270,6 +287,7 @@ async function getMatchesPageUncached(
 
   const hasMore = matches.length > pageSize;
   const page = hasMore ? matches.slice(0, -1) : matches;
+  await assignPublicIds(db, page);
   const centralIds = [...new Set(page.flatMap((match) => [match.homeTeam.centralTeamId, match.awayTeam.centralTeamId]).filter(Boolean))];
   const centralRows = centralIds.length
     ? await db.collection<any>("centralTeams").find({ centralTeamId: { $in: centralIds } }, { projection: { centralTeamId: 1, "names.fa": 1, "names.en": 1, isNational: 1, logoUrl: 1, providerIds: 1 } }).toArray()
