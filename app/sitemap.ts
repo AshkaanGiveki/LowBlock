@@ -1,6 +1,8 @@
 import type { MetadataRoute } from "next";
 import { getMatches } from "@/lib/football/data";
 import { LEAGUES } from "@/lib/football/leagues";
+import { getDb } from "@/lib/db/mongo";
+import { cleanTeamSlug } from "@/lib/football/teams";
 
 const siteUrl = "https://lowblock.ir";
 export const revalidate = 3600;
@@ -9,6 +11,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticPaths = [
     "",
     "/football-predictions",
+    "/football-predictions/today",
+    "/football-predictions/tomorrow",
     "/how-scoring-works",
     "/telegram-football-predictions",
     "/bale-football-predictions",
@@ -52,5 +56,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     changeFrequency: "hourly" as const,
     priority: 0.65,
   }));
-  return [...staticPages, ...leaguePages, ...matchPages];
+  let teamPages: MetadataRoute.Sitemap = [];
+  try {
+    const db = await getDb();
+    const teams = await db.collection<any>("teams").find({}, { projection: { name: 1, sourceName: 1, slug: 1, updatedAt: 1 } }).limit(2000).toArray();
+    teamPages = teams.filter((team) => team.name || team.sourceName).map((team) => ({
+      url: `${siteUrl}/teams/${team.slug || cleanTeamSlug(team.name || team.sourceName)}`,
+      ...(team.updatedAt ? { lastModified: new Date(team.updatedAt) } : {}),
+      changeFrequency: "weekly" as const,
+      priority: 0.55,
+    }));
+  } catch { teamPages = []; }
+  return [...staticPages, ...leaguePages, ...teamPages, ...matchPages];
 }

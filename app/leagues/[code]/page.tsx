@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getLeague } from "@/lib/football/leagues";
+import { getMatches } from "@/lib/football/data";
 import { getDb } from "@/lib/db/mongo";
 import { getCanonicalLeaderboard } from "@/lib/domain/leaderboards";
 import { currentUserId } from "@/lib/auth/session";
@@ -71,6 +72,8 @@ async function LeagueData({
   const league = getLeague(code);
   if (!league) notFound();
   const { year, docs, storedRounds } = await getCachedLeagueStructure(code);
+  let publicMatches: Awaited<ReturnType<typeof getMatches>> = [];
+  try { publicMatches = await getMatches({ leagueCode: code, limit: 8 }); } catch { publicMatches = []; }
   const db = await getDb();
   const rows = await getCanonicalLeaderboard(
     db,
@@ -157,6 +160,12 @@ async function LeagueData({
             active: round.number === activeNumber,
           }))}
         />
+        <section className="mt-8 rounded-[2rem] border border-white/[.08] bg-white/[.03] p-6 md:p-8" aria-labelledby="league-fixtures-heading">
+          <p className="text-xs font-black tracking-[.16em] text-brand">PUBLIC FIXTURES</p>
+          <h2 id="league-fixtures-heading" className="mt-2 text-2xl font-black">{league.enName} football predictions</h2>
+          <p className="mt-2 text-sm leading-7 text-white/60">Open a fixture for kick-off details, match status, and the public LowBlock prediction experience.</p>
+          {publicMatches.length ? <ul className="mt-5 grid gap-3 md:grid-cols-2">{publicMatches.map((match) => <li key={match.providerMatchId}><a href={`/matches/${encodeURIComponent(match.providerMatchId)}`} className="block rounded-2xl border border-white/10 bg-black/10 p-4 transition hover:border-brand/50"><span className="block font-black">{match.homeTeam.name} vs {match.awayTeam.name}</span><span className="mt-1 block text-xs text-white/50">{new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tehran" }).format(new Date(match.kickoffAt))}</span></a></li>)}</ul> : <p className="mt-5 text-sm text-white/50">Fixtures are being refreshed.</p>}
+        </section>
         <Suspense
           fallback={
             <div className="mt-8 h-[620px] animate-pulse rounded-[2rem] bg-white/[.06]" />

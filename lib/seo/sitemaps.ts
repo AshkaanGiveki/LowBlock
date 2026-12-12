@@ -1,0 +1,33 @@
+import { getMatches } from "@/lib/football/data";
+import { getDb } from "@/lib/db/mongo";
+import { LEAGUES } from "@/lib/football/leagues";
+import { cleanTeamSlug } from "@/lib/football/teams";
+
+export const SITE_URL = "https://lowblock.ir";
+export type SitemapEntry = { url: string; lastModified?: Date | string };
+
+const staticPaths = ["", "/football-predictions", "/football-predictions/today", "/football-predictions/tomorrow", "/how-scoring-works", "/telegram-football-predictions", "/bale-football-predictions", "/lowblock", "/lowblock/standings", "/leaderboard", "/help", "/fa", "/en", ...["fa", "en"].flatMap((locale) => ["football-predictions", "how-scoring-works", "telegram-football-predictions", "bale-football-predictions"].map((slug) => `/${locale}/${slug}`))];
+
+export async function entriesForSitemap(name: string): Promise<SitemapEntry[]> {
+  if (name === "static") return staticPaths.map((path) => ({ url: `${SITE_URL}${path}` }));
+  if (name === "leagues") return LEAGUES.map((league) => ({ url: `${SITE_URL}/leagues/${league.code}` }));
+  if (name === "matches") {
+    let matches: Awaited<ReturnType<typeof getMatches>> = [];
+    try { matches = await getMatches({ limit: 500 }); } catch { matches = []; }
+    return matches.map((match) => ({ url: `${SITE_URL}/matches/${encodeURIComponent(match.providerMatchId)}`, lastModified: match.updatedAt ?? match.kickoffAt }));
+  }
+  if (name === "teams") {
+    try {
+      const db = await getDb();
+      const teams = await db.collection<any>("teams").find({}, { projection: { name: 1, sourceName: 1, slug: 1, updatedAt: 1 } }).limit(2000).toArray();
+      return teams.filter((team) => team.name || team.sourceName).map((team) => ({ url: `${SITE_URL}/teams/${team.slug || cleanTeamSlug(team.name || team.sourceName)}`, lastModified: team.updatedAt }));
+    } catch { return []; }
+  }
+  return [];
+}
+
+export function sitemapXml(entries: SitemapEntry[], includeIndex = false) {
+  const escape = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+  if (includeIndex) return `<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries.map((entry) => `<sitemap><loc>${escape(entry.url)}</loc></sitemap>`).join("")}</sitemapindex>`;
+  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries.map((entry) => `<url><loc>${escape(entry.url)}</loc>${entry.lastModified ? `<lastmod>${new Date(entry.lastModified).toISOString()}</lastmod>` : ""}</url>`).join("")}</urlset>`;
+}

@@ -4,6 +4,7 @@ import { currentUserId } from "@/lib/auth/session";
 import { getMatch, getMatches, getPredictions } from "@/lib/football/data";
 import { getLeague } from "@/lib/football/leagues";
 import { teamName } from "@/lib/football/team-names";
+import { cleanTeamSlug } from "@/lib/football/teams";
 import { MatchPageExperience } from "@/components/MatchPageExperience";
 import { matchIntelligenceRolloutEnabled } from "@/lib/football/intelligence/rollout";
 
@@ -48,6 +49,9 @@ export default async function MatchPage({ params }: Props) {
   const home = teamName("en", match.homeTeam.id, match.homeTeam.name, undefined, match.homeTeam.faName);
   const away = teamName("en", match.awayTeam.id, match.awayTeam.name, undefined, match.awayTeam.faName);
   const isFinished = ["FINISHED", "FT"].includes(String(match.status).toUpperCase());
+  const scoreText = isFinished && match.homeGoals !== null && match.awayGoals !== null
+    ? `Final score: ${home} ${match.homeGoals}–${match.awayGoals} ${away}.`
+    : null;
   const eventJsonLd = {
     "@context": "https://schema.org",
     "@type": "SportsEvent",
@@ -81,11 +85,13 @@ export default async function MatchPage({ params }: Props) {
         <p className="mt-4 max-w-3xl text-sm leading-8 text-white/65">
           {league ? `${league.enName} · ` : "Football · "}
           Kick-off: {new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeStyle: "short", timeZone: "Asia/Tehran" }).format(new Date(match.kickoffAt))}.
-          {isFinished ? " This match is completed; review the final result and prediction performance below." : " Submit a correct-score prediction before kick-off and compare with the LowBlock community."}
+          {scoreText ? ` ${scoreText} Review the final result and prediction performance below.` : " Submit a correct-score prediction before kick-off and compare with the LowBlock community."}
         </p>
         <nav className="mt-5 flex flex-wrap gap-3 text-sm font-bold" aria-label="Match navigation">
           <a href="/matches" className="text-brand">All football predictions</a>
           {league ? <a href={`/leagues/${league.code}`} className="text-brand">{league.enName} predictions</a> : null}
+          <a href={`/teams/${cleanTeamSlug(home)}`} className="text-brand">{home}</a>
+          <a href={`/teams/${cleanTeamSlug(away)}`} className="text-brand">{away}</a>
         </nav>
       </article>
     </main>

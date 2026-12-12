@@ -103,6 +103,15 @@ export default async function RootLayout({
       "query-input": "required name=search_term_string",
     },
   };
+  const application = {
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: "LowBlock",
+    url: "https://lowblock.ir",
+    applicationCategory: "SportsApplication",
+    operatingSystem: "Web browser",
+    description: "A football score prediction game with public fixtures, competitions, and leaderboards.",
+  };
   return (
     <html lang={locale} dir={locale === "fa" ? "rtl" : "ltr"}>
       <head>
@@ -123,6 +132,10 @@ export default async function RootLayout({
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(website) }}
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(application) }}
         />
         <Script
           src="https://telegram.org/js/telegram-web-app.js"

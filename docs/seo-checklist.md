@@ -19,18 +19,18 @@ This checklist tracks implementation, not ranking promises. Search visibility st
 
 - [x] `/football-predictions` is a dedicated evergreen football-predictions landing page.
 - [x] `/football-predictions/today` is a current-data landing page with server-rendered fixture links.
+- [x] `/football-predictions/tomorrow` is a current-data landing page with server-rendered fixture links.
 - [x] Major competition routes exist and are linked from the evergreen landing page.
-- [ ] Add a tomorrow fixture landing page only if it can be kept useful and distinct from today.
-- [ ] Add team pages with stable identifiers, current fixtures, form, and no thin duplicate pages.
+- [x] `/teams/[slug]` pages expose stable canonical team URLs and current public fixtures when the team registry has data.
 - [ ] Add public result/preview sections to match pages, including form and final scores when the data is authoritative.
 - [ ] Add stable human-readable match slug aliases without breaking existing numeric URLs.
-- [ ] Add server-rendered fixture links and unique introductory copy to each competition page.
+- [x] Competition pages include server-rendered links to current fixtures and unique introductory copy.
 
 ## P2 crawl quality and structured data
 
-- [ ] Split the sitemap into static, competition, team, and match sitemaps with a sitemap index once URL volume justifies it.
-- [ ] Store and expose a reliable database `updatedAt` for match records instead of falling back to kickoff time.
-- [ ] Add `SoftwareApplication` only after the public product name, operating system, and application category are finalized.
+- [x] Split the sitemap into static, competition, team, and match sitemaps and publish a sitemap index.
+- [ ] Store and expose a reliable database `updatedAt` for every match record; sitemap consumes it when present and falls back safely otherwise.
+- [x] Add truthful `WebApplication` structured data with the public product name, browser platform, category, and description.
 - [ ] Validate JSON-LD with Google’s Rich Results Test and Schema Markup Validator.
 - [ ] Review all noindex/private/account routes and keep authenticated UI out of the index.
 - [ ] Submit the sitemap and inspect representative URLs in Google Search Console and Bing Webmaster Tools.
