@@ -11,6 +11,7 @@ import { HelpShortcut } from "@/components/HelpShortcut";
 import { BrandSwitcher } from "@/components/BrandSwitcher";
 import { isH2HEnabled } from "@/lib/domain/h2h";
 import { WebMcpTools } from "@/components/WebMcpTools";
+import { SEARCH_DOCUMENTATION, SEARCH_ENDPOINT, SEARCH_INSTRUCTIONS } from "@/lib/agentSearch";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://lowblock.ir"),
@@ -92,6 +93,12 @@ export default function RootLayout({
   };
   return (
     <html lang="fa" dir="rtl">
+      <head>
+        <meta name="agent:instructions" content={SEARCH_INSTRUCTIONS} />
+        <meta name="agent:endpoint" content={SEARCH_ENDPOINT} />
+        <meta name="agent:method" content="GET" />
+        <meta name="agent:documentation" content={SEARCH_DOCUMENTATION} />
+      </head>
       <body>
         <link rel="api-catalog" href="/.well-known/api-catalog" />
         <link rel="service-desc" href="/.well-known/openapi.json" />
