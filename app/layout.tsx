@@ -10,6 +10,7 @@ import { DesktopNavigation } from "@/components/DesktopNavigation";
 import { HelpShortcut } from "@/components/HelpShortcut";
 import { BrandSwitcher } from "@/components/BrandSwitcher";
 import { isH2HEnabled } from "@/lib/domain/h2h";
+import { WebMcpTools } from "@/components/WebMcpTools";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://lowblock.ir"),
@@ -92,6 +93,10 @@ export default function RootLayout({
   return (
     <html lang="fa" dir="rtl">
       <body>
+        <link rel="api-catalog" href="/.well-known/api-catalog" />
+        <link rel="service-desc" href="/.well-known/openapi.json" />
+        <link rel="service-doc" href="/help" />
+        <link rel="describedby" href="/.well-known/ai-catalog.json" />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(organization) }}
@@ -105,6 +110,7 @@ export default function RootLayout({
           strategy="afterInteractive"
         />
         <Providers>
+          <WebMcpTools />
           <DesktopNavigation h2hEnabled={h2hEnabled} />
           <Nav h2hEnabled={h2hEnabled} />
           <BrandSwitcher />
