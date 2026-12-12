@@ -7,7 +7,7 @@ import { matchPublicPath } from "@/lib/football/publicMatch";
 export const SITE_URL = "https://lowblock.ir";
 export type SitemapEntry = { url: string; lastModified?: Date | string };
 
-const staticPaths = ["", "/football-predictions", "/football-predictions/today", "/football-predictions/tomorrow", "/how-scoring-works", "/telegram-football-predictions", "/bale-football-predictions", "/lowblock", "/lowblock/standings", "/leaderboard", "/help", "/fa", "/en", ...["fa", "en"].flatMap((locale) => ["football-predictions", "how-scoring-works", "telegram-football-predictions", "bale-football-predictions"].map((slug) => `/${locale}/${slug}`))];
+const staticPaths = ["", "/football-predictions", "/football-predictions/today", "/football-predictions/tomorrow", "/correct-score-predictions", "/football-prediction-strategy", "/results", "/how-scoring-works", "/telegram-football-predictions", "/bale-football-predictions", "/lowblock", "/lowblock/standings", "/leaderboard", "/help", "/fa", "/en", ...["fa", "en"].flatMap((locale) => ["football-predictions", "how-scoring-works", "telegram-football-predictions", "bale-football-predictions"].map((slug) => `/${locale}/${slug}`))];
 
 export async function entriesForSitemap(name: string): Promise<SitemapEntry[]> {
   if (name === "static") return staticPaths.map((path) => ({ url: `${SITE_URL}${path}` }));
