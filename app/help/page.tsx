@@ -589,8 +589,18 @@ export default function HelpPage() {
       }),
     [category, query],
   );
+  const faqJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: items.map((item) => ({
+      "@type": "Question",
+      name: fa ? item.questionFa : item.question,
+      acceptedAnswer: { "@type": "Answer", text: fa ? item.answerFa : item.answer },
+    })),
+  };
 
   return (
+    <>
     <main className="help-page min-h-screen px-4 pb-28 pt-24 md:px-8 md:pt-32">
       <div className="mx-auto max-w-6xl">
         <section className="help-hero relative overflow-hidden rounded-[2.25rem] border border-brand/20 p-7 md:p-12">
@@ -783,5 +793,7 @@ export default function HelpPage() {
         </div>
       </div>
     </main>
+    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }} />
+    </>
   );
 }

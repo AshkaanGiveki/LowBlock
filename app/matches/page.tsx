@@ -4,8 +4,20 @@ import { getMatchesPage, getPredictions } from "@/lib/football/data";
 import { getTournamentPreferences } from "@/lib/football/preferences";
 import { matchTabFor } from "@/lib/football/matchState";
 import { MatchesView } from "@/components/MatchesView";
+import type { Metadata } from "next";
 
 export const dynamic = "force-dynamic";
+export const metadata: Metadata = {
+  title: "Today's Football Predictions and Fixtures",
+  description: "Browse today's football fixtures, predict exact scores before kick-off, and compete on the LowBlock prediction leaderboard.",
+  alternates: { canonical: "/matches" },
+  openGraph: {
+    title: "Today's Football Predictions and Fixtures | LowBlock",
+    description: "Browse current football fixtures and make your LowBlock score predictions before kick-off.",
+    url: "https://lowblock.ir/matches",
+    type: "website",
+  },
+};
 
 type MatchesQuery = { match?: string; tab?: string };
 

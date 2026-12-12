@@ -26,6 +26,7 @@ export type MatchRecord = {
   featuredNationalFixture?: boolean;
   matchday: number;
   kickoffAt: Date | string;
+  updatedAt?: Date | string;
   status: string;
   elapsed?: number | null;
   providerMinute?: number | null;

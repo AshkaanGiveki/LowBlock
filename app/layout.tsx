@@ -12,6 +12,7 @@ import { BrandSwitcher } from "@/components/BrandSwitcher";
 import { isH2HEnabled } from "@/lib/domain/h2h";
 import { WebMcpTools } from "@/components/WebMcpTools";
 import { SEARCH_DOCUMENTATION, SEARCH_ENDPOINT, SEARCH_INSTRUCTIONS } from "@/lib/agentSearch";
+import { headers } from "next/headers";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://lowblock.ir"),
@@ -69,13 +70,19 @@ export const metadata: Metadata = {
     title: "LowBlock | Football Predictions",
     description: "Predict football scores and compete with LowBlock.",
   },
+  alternates: {
+    canonical: "/",
+    languages: { fa: "/fa", en: "/en", "x-default": "/en" },
+  },
 };
 export const viewport: Viewport = { themeColor: "#20b879" };
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const requestHeaders = await headers();
+  const locale = requestHeaders.get("x-lowblock-locale") === "en" ? "en" : "fa";
   const h2hEnabled = isH2HEnabled();
   const organization = {
     "@context": "https://schema.org",
@@ -90,9 +97,14 @@ export default function RootLayout({
     "@type": "WebSite",
     name: "LowBlock",
     url: "https://lowblock.ir",
+    potentialAction: {
+      "@type": "SearchAction",
+      target: "https://lowblock.ir/.well-known/search?q={search_term_string}",
+      "query-input": "required name=search_term_string",
+    },
   };
   return (
-    <html lang="fa" dir="rtl">
+    <html lang={locale} dir={locale === "fa" ? "rtl" : "ltr"}>
       <head>
         <meta name="agent:instructions" content={SEARCH_INSTRUCTIONS} />
         <meta name="agent:endpoint" content={SEARCH_ENDPOINT} />

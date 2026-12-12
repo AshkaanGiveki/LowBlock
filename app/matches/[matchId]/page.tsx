@@ -53,18 +53,46 @@ export default async function MatchPage({ params }: Props) {
     "@type": "SportsEvent",
     name: `${home} vs ${away}`,
     sport: "Football",
+    description: `Public football prediction page for ${home} vs ${away}${league ? ` in the ${league.enName}` : ""}.`,
+    identifier: match.providerMatchId,
     startDate: new Date(match.kickoffAt).toISOString(),
     eventStatus: isFinished ? "https://schema.org/EventCompleted" : "https://schema.org/EventScheduled",
-    location: { "@type": "Place", name: league?.enName ?? "Football" },
     competitor: [{ "@type": "SportsTeam", name: home }, { "@type": "SportsTeam", name: away }],
     url: `https://lowblock.ir/matches/${encodeURIComponent(match.providerMatchId)}`,
   };
 
+  const breadcrumbJsonLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: "https://lowblock.ir/" },
+      { "@type": "ListItem", position: 2, name: "Football predictions", item: "https://lowblock.ir/matches" },
+      ...(league ? [{ "@type": "ListItem", position: 3, name: league.enName, item: `https://lowblock.ir/leagues/${league.code}` }] : []),
+      { "@type": "ListItem", position: league ? 4 : 3, name: `${home} vs ${away}`, item: `https://lowblock.ir/matches/${encodeURIComponent(match.providerMatchId)}` },
+    ],
+  };
+
   const { _id, rawApiResponse, providerMinute, ...clientMatch } = match;
   return <>
+    <main className="min-h-screen px-4 pb-8 pt-24 md:px-8 md:pt-32">
+      <article className="mx-auto max-w-5xl rounded-[2rem] border border-white/[.08] bg-white/[.03] p-6 md:p-10">
+        <p className="text-xs font-black tracking-[.16em] text-brand">FOOTBALL MATCH PREDICTION</p>
+        <h1 className="mt-3 text-3xl font-black md:text-5xl">{home} vs {away} Predictions</h1>
+        <p className="mt-4 max-w-3xl text-sm leading-8 text-white/65">
+          {league ? `${league.enName} · ` : "Football · "}
+          Kick-off: {new Intl.DateTimeFormat("en-GB", { dateStyle: "full", timeStyle: "short", timeZone: "Asia/Tehran" }).format(new Date(match.kickoffAt))}.
+          {isFinished ? " This match is completed; review the final result and prediction performance below." : " Submit a correct-score prediction before kick-off and compare with the LowBlock community."}
+        </p>
+        <nav className="mt-5 flex flex-wrap gap-3 text-sm font-bold" aria-label="Match navigation">
+          <a href="/matches" className="text-brand">All football predictions</a>
+          {league ? <a href={`/leagues/${league.code}`} className="text-brand">{league.enName} predictions</a> : null}
+        </nav>
+      </article>
+    </main>
     <MatchPageExperience match={clientMatch} initial={pick && { homeGoals: pick.homeGoals, awayGoals: pick.awayGoals }}
       leagueName={league?.enName ?? "Football match"} leagueFaName={league?.faName ?? "مسابقه فوتبال"}
       relatedMatches={relatedMatches} showIntelligence={intelligenceEnabled} />
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(eventJsonLd) }} />
+    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }} />
   </>;
 }
