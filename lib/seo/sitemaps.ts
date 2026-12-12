@@ -13,12 +13,21 @@ const staticPaths = ["", "/football-predictions", "/football-predictions/today",
 
 export async function entriesForSitemap(name: string): Promise<SitemapEntry[]> {
   if (name === "static") return staticPaths.map((path) => ({ url: `${SITE_URL}${path}` }));
+  if (name === "locales-fa") return staticPaths.filter((path) => path === "/fa" || path.startsWith("/fa/")).map((path) => ({ url: `${SITE_URL}${path}` }));
+  if (name === "locales-en") return staticPaths.filter((path) => path === "/en" || path.startsWith("/en/")).map((path) => ({ url: `${SITE_URL}${path}` }));
+  if (name === "editorial") return ["/correct-score-predictions", "/football-prediction-strategy", "/how-scoring-works", "/help", "/results"].map((path) => ({ url: `${SITE_URL}${path}` }));
   if (name === "leagues") return LEAGUES.map((league) => ({ url: `${SITE_URL}/leagues/${league.code}` }));
   if (name === "matches") {
     let matches: Awaited<ReturnType<typeof getMatches>> = [];
     try { matches = await getMatches({ limit: 500 }); } catch { matches = []; }
     const entries = matches.filter((match) => matchSeoEligibility(match) === "SEO_INDEXABLE").map((match) => ({ url: `${SITE_URL}${matchPublicPath(match)}`, lastModified: match.updatedAt ?? match.kickoffAt }));
     if (entries.length) lastGood.set(name, entries);
+    return entries.length ? entries : (lastGood.get(name) ?? []);
+  }
+  if (name === "matches-results-2026-12") {
+    let matches: Awaited<ReturnType<typeof getMatches>> = [];
+    try { matches = await getMatches({ limit: 500 }); } catch { matches = []; }
+    const entries = matches.filter((match) => matchSeoEligibility(match) === "SEO_INDEXABLE" && ["FINISHED", "FT"].includes(String(match.status).toUpperCase()) && new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran" }).format(new Date(match.kickoffAt)).startsWith("2026-12")).map((match) => ({ url: `${SITE_URL}${matchPublicPath(match)}`, lastModified: match.updatedAt ?? match.kickoffAt }));
     return entries.length ? entries : (lastGood.get(name) ?? []);
   }
   if (name === "teams") {

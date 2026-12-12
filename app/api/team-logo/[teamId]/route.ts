@@ -13,6 +13,7 @@ export async function GET(
   // The frontend sometimes passes a centralTeamId (sportsapi:123) rather than a numeric provider ID.
   const embeddedId = /^sportsapi:(\d+)$/.exec(teamId)?.[1];
   const resolvedId = embeddedId || teamId;
+  if (!/^\d+$/.test(resolvedId)) return new NextResponse(null, { status: 404 });
   const file = teamLogoFile(resolvedId);
   if (file) {
     try {
