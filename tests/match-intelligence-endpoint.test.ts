@@ -78,14 +78,17 @@ describe("quota-free Match Intelligence reader", () => {
     expect(response.headers.get("etag")).toMatch(/^"[a-f0-9]{64}"$/);
   });
 
-  it("returns provider minutes and honors an explicit clear over legacy data", async () => {
+  it("returns persisted WebSocket minutes and honors an explicit clear over legacy REST data", async () => {
     const matches = vi.fn()
       .mockResolvedValueOnce({ ...match, rawApiResponse: { time: { minute: 32 } } })
       .mockResolvedValueOnce({ ...match, providerMinute: null, rawApiResponse: { time: { minute: 32 } } });
+    const details = vi.fn()
+      .mockResolvedValueOnce({ ...durableDetails, score: { ...durableDetails.score, websocketMinute: 32 } })
+      .mockResolvedValueOnce({ ...durableDetails, score: { ...durableDetails.score, websocketMinute: null } });
     mockGetDb.mockResolvedValue({
       collection: (name: string) => ({
         find: () => ({ limit: () => ({ toArray: async () => [] }) }),
-        findOne: name === "matches" ? matches : async () => name === "matchDetails" ? durableDetails : null,
+        findOne: name === "matches" ? matches : name === "matchDetails" ? details : async () => null,
       }),
     });
     for (const expected of [32, null]) {
