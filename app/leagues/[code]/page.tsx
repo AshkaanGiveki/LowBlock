@@ -133,8 +133,9 @@ async function LeagueData({
     .filter((round) => round.count > 0)
     .sort((a, b) => a.number - b.number);
   const activeNumber = selectActiveRound(rounds);
+  const leagueJsonLd = { "@context": "https://schema.org", "@type": "SportsOrganization", name: league.enName, alternateName: league.faName, url: `https://lowblock.ir/leagues/${league.code}`, logo: `https://lowblock.ir${league.logo}`, sport: "Football", memberOf: { "@type": "SportsOrganization", name: "LowBlock" } };
   return (
-    <main className="min-h-screen px-4 pb-28 pt-24 md:px-8 md:pt-32">
+    <><main className="min-h-screen px-4 pb-28 pt-24 md:px-8 md:pt-32">
       <div className="mx-auto max-w-6xl">
         <BackButton />
         <LeaguePageSwitcher currentCode={code} />
@@ -178,7 +179,7 @@ async function LeagueData({
           />
         </Suspense>
       </div>
-    </main>
+    </main><script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(leagueJsonLd) }} /></>
   );
 }
 
