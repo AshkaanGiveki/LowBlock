@@ -1,6 +1,9 @@
 import { env } from "@/lib/env";
 
-export const SITE_URL = env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+const configuredSiteUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+export const SITE_URL = process.env.NODE_ENV === "production" && /localhost|127\\.0\\.0\\.1/.test(configuredSiteUrl)
+  ? "https://lowblock.ir"
+  : configuredSiteUrl;
 export const siteUrl = (path: string) => `${SITE_URL}${path.startsWith("/") ? path : `/${path}`}`;
 
 export const agentSkillDocuments: Record<string, string> = {
