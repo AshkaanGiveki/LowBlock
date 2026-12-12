@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import { currentUserId } from "@/lib/auth/session";
-import { getMatch, getMatches, getPredictions } from "@/lib/football/data";
+import { getMatch, getMatchByPublicId, getMatches, getPredictions } from "@/lib/football/data";
 import { getLeague } from "@/lib/football/leagues";
 import { teamName } from "@/lib/football/team-names";
 import { cleanTeamSlug } from "@/lib/football/teams";
+import { matchPublicPath, publicMatchIdFromPath } from "@/lib/football/publicMatch";
 import { MatchPageExperience } from "@/components/MatchPageExperience";
 import { matchIntelligenceRolloutEnabled } from "@/lib/football/intelligence/rollout";
 
@@ -14,7 +15,9 @@ type Props = { params: Promise<{ matchId: string }> };
 async function matchFromParams(params: Props["params"]) {
   const { matchId } = await params;
   if (!matchId || matchId.length > 100) return null;
-  return getMatch(decodeURIComponent(matchId));
+  const decoded = decodeURIComponent(matchId);
+  const publicId = publicMatchIdFromPath(decoded);
+  return publicId ? getMatchByPublicId(Number(publicId)) : getMatch(decoded);
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -25,7 +28,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title,
     description: `Predict ${match.homeTeam.name} vs ${match.awayTeam.name}${league ? ` in the ${league.enName}` : ""} on LowBlock.`,
-    alternates: { canonical: `/matches/${encodeURIComponent(match.providerMatchId)}` },
+    alternates: { canonical: match.publicMatchId ? matchPublicPath(match) : `/matches/${encodeURIComponent(match.providerMatchId)}` },
     openGraph: { title, description: `Make your football prediction for ${title} on LowBlock.`, type: "website" },
   };
 }
@@ -33,6 +36,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function MatchPage({ params }: Props) {
   const match = await matchFromParams(params);
   if (!match) notFound();
+  const requested = decodeURIComponent((await params).matchId);
+  const canonicalPath = match.publicMatchId ? matchPublicPath(match) : null;
+  if (canonicalPath && requested !== canonicalPath.slice("/matches/".length)) permanentRedirect(canonicalPath);
   const userId = await currentUserId();
   const intelligenceEnabled = matchIntelligenceRolloutEnabled(
     userId,

@@ -16,6 +16,7 @@
     "migrate:foundation": "tsx scripts/migrate-foundation.ts",
     "migrate:team-names": "tsx scripts/migrate-team-names.ts",
     "migrate:central-teams": "tsx scripts/migrate-central-teams.ts",
+    "migrate:public-match-ids": "tsx scripts/migrate-public-match-ids.ts",
     "migrate:h2h-numeric-team-ids": "tsx scripts/migrate-h2h-numeric-team-ids.ts",
     "sync:h2h-team-ratings": "tsx scripts/sync-h2h-team-ratings.ts",
     "validate:h2h-team-ratings": "tsx scripts/validate-h2h-team-ratings.ts",

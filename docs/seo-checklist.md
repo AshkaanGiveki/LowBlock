@@ -23,13 +23,14 @@ This checklist tracks implementation, not ranking promises. Search visibility st
 - [x] Major competition routes exist and are linked from the evergreen landing page.
 - [x] `/teams/[slug]` pages expose stable canonical team URLs and current public fixtures when the team registry has data.
 - [ ] Add public result/preview sections to match pages, including form and final scores when the data is authoritative.
-- [ ] Add stable human-readable match slug aliases without breaking existing numeric URLs.
+- [x] Add stable human-readable match URL support in the form `/home-vs-away-YYYY-MM-DD-publicId`; legacy provider-ID URLs remain compatible and redirect after public IDs are backfilled.
 - [x] Competition pages include server-rendered links to current fixtures and unique introductory copy.
 
 ## P2 crawl quality and structured data
 
 - [x] Split the sitemap into static, competition, team, and match sitemaps and publish a sitemap index.
 - [ ] Store and expose a reliable database `updatedAt` for every match record; sitemap consumes it when present and falls back safely otherwise.
+- [ ] Run `npm run migrate:public-match-ids` once against the production database, then verify canonical redirects and new fixture links.
 - [x] Add truthful `WebApplication` structured data with the public product name, browser platform, category, and description.
 - [ ] Validate JSON-LD with Google’s Rich Results Test and Schema Markup Validator.
 - [ ] Review all noindex/private/account routes and keep authenticated UI out of the index.

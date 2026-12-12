@@ -19,6 +19,7 @@ import { matchElapsed, validMatchMinute } from "./sportsapi/minute";
 
 export type MatchRecord = {
   _id?: unknown;
+  publicMatchId?: number;
   provider: ProviderName;
   providerMatchId: string;
   duplicateOf?: string;
@@ -381,6 +382,20 @@ export async function getMatch(providerMatchId: string) {
     homeTeam: { ...match.homeTeam, faName: fa.get(match.homeTeam.centralTeamId) || match.homeTeam.faName, logo: homeLogo, logoUrl: homeLogo },
     awayTeam: { ...match.awayTeam, faName: fa.get(match.awayTeam.centralTeamId) || match.awayTeam.faName, logo: awayLogo, logoUrl: awayLogo },
   };
+}
+
+export async function getMatchByPublicId(publicMatchId: number) {
+  const db = await getDb();
+  const match = await db.collection<MatchRecord>("matches").findOne({
+    publicMatchId,
+    provider: getFootballProvider().name,
+    duplicateOf: { $exists: false },
+    rawApiResponse: { $exists: true },
+    $nor: [{ leagueCode: "TR_SC", "rawApiResponse.league.id": 207 }, ...WOMENS_FIXTURE_MONGO_EXCLUSIONS],
+    status: { $nin: ["VOID", "CANCELLED", "POSTPONED"] },
+  });
+  if (!match || !isSupportedMensFootballFixture(match)) return null;
+  return match;
 }
 
 export async function getPredictions(matchIds: string[], userId = "guest") {

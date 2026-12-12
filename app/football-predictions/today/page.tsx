@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getMatches } from "@/lib/football/data";
 import { getLeague } from "@/lib/football/leagues";
+import { matchPublicPath } from "@/lib/football/publicMatch";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +46,7 @@ export default async function TodayFootballPredictionsPage() {
             <ul className="mt-4 grid gap-3 md:grid-cols-2">
               {todayMatches.map((match) => (
                 <li key={match.providerMatchId}>
-                  <Link href={`/matches/${encodeURIComponent(match.providerMatchId)}`} className="block rounded-2xl border border-white/10 bg-white/[.03] p-5 transition hover:border-brand/50">
+                  <Link href={matchPublicPath(match)} className="block rounded-2xl border border-white/10 bg-white/[.03] p-5 transition hover:border-brand/50">
                     <span className="block text-lg font-black">{match.homeTeam.name} vs {match.awayTeam.name}</span>
                     <span className="mt-2 block text-sm text-white/55">
                       {getLeague(match.leagueCode)?.enName ?? match.leagueCode} · {new Intl.DateTimeFormat("en-GB", { timeStyle: "short", timeZone: "Asia/Tehran" }).format(new Date(match.kickoffAt))}

@@ -179,6 +179,7 @@ export async function ensureIndexes() {
     db
       .collection("matches")
       .createIndex({ provider: 1, providerMatchId: 1 }, { unique: true }),
+    db.collection("matches").createIndex({ publicMatchId: 1 }, { unique: true, sparse: true, name: "public_match_id" }),
     db
       .collection("matches")
       .createIndex({ leagueCode: 1, seasonStartYear: 1, matchday: 1 }),

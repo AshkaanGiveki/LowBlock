@@ -3,6 +3,7 @@ import { getMatches } from "@/lib/football/data";
 import { LEAGUES } from "@/lib/football/leagues";
 import { getDb } from "@/lib/db/mongo";
 import { cleanTeamSlug } from "@/lib/football/teams";
+import { matchPublicPath } from "@/lib/football/publicMatch";
 
 const siteUrl = "https://lowblock.ir";
 export const revalidate = 3600;
@@ -51,7 +52,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     matches = [];
   }
   const matchPages = matches.map((match) => ({
-    url: `${siteUrl}/matches/${encodeURIComponent(match.providerMatchId)}`,
+    url: `${siteUrl}${matchPublicPath(match)}`,
     lastModified: new Date(match.updatedAt ?? match.kickoffAt),
     changeFrequency: "hourly" as const,
     priority: 0.65,
