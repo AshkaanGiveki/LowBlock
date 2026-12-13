@@ -42,14 +42,26 @@ async function historicalMatches(month?: string) {
 }
 
 export async function historicalResultSitemapNames() {
+  const names = new Set<string>();
   try {
     const rows = await historicalMatches();
-    return [...new Set(rows.map((match) => historicalMonth(match.kickoffAt)).filter(Boolean))]
-      .sort()
-      .map((month) => `matches-results-${month}-0001.xml.gz`);
+    for (const month of rows.map((match) => historicalMonth(match.kickoffAt)).filter(Boolean)) {
+      names.add(`matches-results-${month}-0001.xml.gz`);
+    }
   } catch {
-    return [];
+    // The index must remain available even if the historical query is temporarily unavailable.
   }
+  // Keep a deterministic archive window discoverable so cached index responses never
+  // hide older result months. Empty months simply return an empty urlset.
+  const cursor = new Date();
+  cursor.setUTCDate(1);
+  for (let offset = 0; offset < 36; offset += 1) {
+    const year = cursor.getUTCFullYear();
+    const month = String(cursor.getUTCMonth() + 1).padStart(2, "0");
+    names.add(`matches-results-${year}-${month}-0001.xml.gz`);
+    cursor.setUTCMonth(cursor.getUTCMonth() - 1);
+  }
+  return [...names].sort();
 }
 
 const staticPaths = ["", "/football-predictions", "/football-predictions/today", "/football-predictions/tomorrow", "/correct-score-predictions", "/football-prediction-strategy", "/results", "/how-scoring-works", "/telegram-football-predictions", "/bale-football-predictions", "/lowblock", "/lowblock/standings", "/leaderboard", "/help", "/fa", "/en", ...["fa", "en"].flatMap((locale) => ["football-predictions", "how-scoring-works", "telegram-football-predictions", "bale-football-predictions"].map((slug) => `/${locale}/${slug}`))];
