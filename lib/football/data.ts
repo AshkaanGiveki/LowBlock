@@ -418,6 +418,31 @@ export async function getMatchByPublicId(publicMatchId: number) {
   return match;
 }
 
+function publicSlugPart(value: string) {
+  return value.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g, "");
+}
+
+export async function getMatchByPublicSlug(pathValue: string) {
+  const slug = pathValue.replace(/^\/matches\//, "");
+  const parsed = slug.match(/^(.*)-vs-(.*)-([0-9]{4}-[0-9]{2}-[0-9]{2})-[0-9]+$/);
+  if (!parsed) return null;
+  const [, homeSlug, awaySlug, date] = parsed;
+  const start = new Date(`${date}T00:00:00+03:30`);
+  const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
+  const rows = await (await getDb()).collection<MatchRecord>("matches").find({
+    provider: getFootballProvider().name,
+    duplicateOf: { $exists: false },
+    kickoffAt: { $gte: start, $lt: end },
+    status: { $nin: ["VOID", "CANCELLED", "POSTPONED"] },
+  }).limit(200).toArray();
+  const found = rows.find((row) =>
+    publicSlugPart(row.homeTeam.name) === homeSlug &&
+    publicSlugPart(row.awayTeam.name) === awaySlug &&
+    isSupportedMensFootballFixture(row),
+  );
+  return found?.providerMatchId ? getMatch(found.providerMatchId) : null;
+}
+
 export async function getPredictions(matchIds: string[], userId = "guest") {
   if (!matchIds.length) return new Map();
   const db = await getDb();
