@@ -408,7 +408,6 @@ export async function getMatchByPublicId(publicMatchId: number) {
     publicMatchId,
     provider: getFootballProvider().name,
     duplicateOf: { $exists: false },
-    rawApiResponse: { $exists: true },
     $nor: [{ leagueCode: "TR_SC", "rawApiResponse.league.id": 207 }, ...WOMENS_FIXTURE_MONGO_EXCLUSIONS],
     status: { $nin: ["VOID", "CANCELLED", "POSTPONED"] },
   });
