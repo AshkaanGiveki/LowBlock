@@ -4,7 +4,6 @@ import { currentUserId } from "@/lib/auth/session";
 import { getMatch, getMatchByPublicId, getMatches, getPredictions } from "@/lib/football/data";
 import { getLeague } from "@/lib/football/leagues";
 import { teamName } from "@/lib/football/team-names";
-import { cleanTeamSlug } from "@/lib/football/teams";
 import { matchPublicPath, publicMatchIdFromPath } from "@/lib/football/publicMatch";
 import { MatchPageExperience } from "@/components/MatchPageExperience";
 import { matchIntelligenceRolloutEnabled } from "@/lib/football/intelligence/rollout";
@@ -62,9 +61,6 @@ export default async function MatchPage({ params }: Props) {
   const home = teamName("en", match.homeTeam.id, match.homeTeam.name, undefined, match.homeTeam.faName);
   const away = teamName("en", match.awayTeam.id, match.awayTeam.name, undefined, match.awayTeam.faName);
   const isFinished = ["FINISHED", "FT"].includes(String(match.status).toUpperCase());
-  const scoreText = isFinished && match.homeGoals !== null && match.awayGoals !== null
-    ? `Final score: ${home} ${match.homeGoals}–${match.awayGoals} ${away}.`
-    : null;
   const eventJsonLd = {
     "@context": "https://schema.org",
     "@type": "SportsEvent",
