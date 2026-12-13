@@ -17,7 +17,7 @@ function historicalMonth(value: Date | string) {
   const parts = historicalMonthFormatter.formatToParts(new Date(value));
   const year = parts.find((part) => part.type === "year")?.value;
   const month = parts.find((part) => part.type === "month")?.value;
-  return year && month ? \`\${year}-\${month}\` : null;
+  return year && month ? `${year}-${month}` : null;
 }
 
 function historicalQuery() {
@@ -46,7 +46,7 @@ export async function historicalResultSitemapNames() {
     const rows = await historicalMatches();
     return [...new Set(rows.map((match) => historicalMonth(match.kickoffAt)).filter(Boolean))]
       .sort()
-      .map((month) => \`matches-results-\${month}-0001.xml.gz\`);
+      .map((month) => `matches-results-${month}-0001.xml.gz`);
   } catch {
     return [];
   }
@@ -71,7 +71,7 @@ export async function entriesForSitemap(name: string): Promise<SitemapEntry[]> {
   if (resultName) {
     let matches: any[] = [];
     try { matches = await historicalMatches(resultName[1]); } catch { matches = []; }
-    const entries = matches.map((match) => ({ url: \`\${SITE_URL}\${matchPublicPath(match)}\`, lastModified: match.updatedAt ?? match.kickoffAt }));
+    const entries = matches.map((match) => ({ url: `${SITE_URL}${matchPublicPath(match)}`, lastModified: match.updatedAt ?? match.kickoffAt }));
     if (entries.length) lastGood.set(name, entries);
     return entries.length ? entries : (lastGood.get(name) ?? []);
   }
