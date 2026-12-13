@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { currentUserId } from "@/lib/auth/session";
-import { getMatch, getMatchByPublicId, getMatches, getPredictions } from "@/lib/football/data";
+import { getMatch, getMatchByPublicId, getMatchByPublicSlug, getMatches, getPredictions } from "@/lib/football/data";
 import { getLeague } from "@/lib/football/leagues";
 import { teamName } from "@/lib/football/team-names";
 import { matchPublicPath, publicMatchIdFromPath } from "@/lib/football/publicMatch";
