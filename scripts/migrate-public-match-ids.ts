@@ -1,4 +1,4 @@
-import { getDb } from "@/lib/db/mongo";
+import { closeMongo, getDb } from "@/lib/db/mongo";
 
 const START = 10000;
 
@@ -20,4 +20,11 @@ async function main() {
   console.log(`Assigned ${assigned} public match IDs.`);
 }
 
-main().catch((error) => { console.error(error); process.exitCode = 1; });
+main()
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await closeMongo();
+  });
