@@ -55,15 +55,30 @@ async function persist() {
     const events = new Map<string, any>((prior?.data?.events ?? []).map((e: any) => [String(e.id ?? e.eventId), e]));
     for (const e of body.events) events.set(String(e.id ?? e.eventId), e);
     // Partial pages still add useful fixtures, but can never claim coverage.
+    // Match documents retain the complete provider payload. The daily coverage
+    // record is only a resumable index; keep it compact so it can never exceed
+    // MongoDB's 16 MB BSON document limit on large schedule days.
     const matches = body.events.map(normalizeSportsApiMatch).filter((x: any) => x !== null);
     imported += await provider.saveMatches(db, matches, new Date(item.fetchedAt));
     const page = item.page, totalPages = Number(body.totalPages ?? 1);
     const sequential = page === (prior?.nextPage ?? 1) || page === 1;
     const nextPage = item.headOnly ? prior?.nextPage ?? totalPages + 1 : sequential ? page + 1 : prior?.nextPage ?? 1;
     const complete = item.headOnly ? prior?.data?.complete === true : nextPage > totalPages;
+    const mergedEvents = [...events.values()];
+    const fullBytes = Buffer.byteLength(JSON.stringify(mergedEvents), "utf8");
+    const compactEvents = fullBytes <= 12_000_000
+      ? mergedEvents
+      : mergedEvents.map((e: any) => ({ id: e.id ?? e.eventId, eventId: e.eventId ?? e.id }));
     await db.collection("sportsApiDailyFixtures").updateOne({ dateString: item.date }, { $set: {
       dateString: item.date, nextPage, totalPages,
-      data: { success: true, complete, events: [...events.values()], fetchedAt: item.fetchedAt },
+      data: {
+        success: true,
+        complete,
+        events: compactEvents,
+        eventCount: mergedEvents.length,
+        eventsCompacted: fullBytes > 12_000_000,
+        fetchedAt: item.fetchedAt,
+      },
       updatedAt: new Date(item.fetchedAt), ...(page === 1 ? { headUpdatedAt: new Date(item.fetchedAt) } : {}),
       expiresAt: new Date(Date.now() + 5 * 60000), source: "hosted-rest",
     } }, { upsert: true });
