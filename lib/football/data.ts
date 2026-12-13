@@ -405,7 +405,7 @@ export async function getMatch(providerMatchId: string) {
 export async function getMatchByPublicId(publicMatchId: number) {
   const db = await getDb();
   const match = await db.collection<MatchRecord>("matches").findOne({
-    publicMatchId,
+    publicMatchId: { $in: [publicMatchId, String(publicMatchId)] },
     provider: getFootballProvider().name,
     duplicateOf: { $exists: false },
     rawApiResponse: { $exists: true },
