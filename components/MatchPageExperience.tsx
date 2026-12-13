@@ -6,7 +6,8 @@ import { MatchAnalysisContent } from "./MatchAnalytics";
 import { PredictionCard } from "./PredictionCard";
 import { TeamCrest } from "./TeamCrest";
 import { teamName } from "@/lib/football/team-names";
-import { cleanTeamSlug } from "@/lib/football/teams";
+
+const cleanTeamSlug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g, "");
 
 type Props = {
   match: any;
