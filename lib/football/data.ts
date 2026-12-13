@@ -404,13 +404,16 @@ export async function getMatch(providerMatchId: string) {
 
 export async function getMatchByPublicId(publicMatchId: number) {
   const db = await getDb();
-  const match = await db.collection<MatchRecord>("matches").findOne({
-    publicMatchId,
+  const filter = {
     provider: getFootballProvider().name,
     duplicateOf: { $exists: false },
     $nor: [{ leagueCode: "TR_SC", "rawApiResponse.league.id": 207 }, ...WOMENS_FIXTURE_MONGO_EXCLUSIONS],
     status: { $nin: ["VOID", "CANCELLED", "POSTPONED"] },
-  });
+  };
+  let match = await db.collection<MatchRecord>("matches").findOne({ ...filter, publicMatchId });
+  if (!match) {
+    match = await db.collection<any>("matches").findOne({ ...filter, publicMatchId: String(publicMatchId) });
+  }
   if (!match || !isSupportedMensFootballFixture(match)) return null;
   return match;
 }
