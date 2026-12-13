@@ -16,7 +16,10 @@ async function matchFromParams(params: Props["params"]) {
   if (!matchId || matchId.length > 100) return null;
   const decoded = decodeURIComponent(matchId);
   const publicId = publicMatchIdFromPath(decoded);
-  return publicId ? getMatchByPublicId(Number(publicId)) : getMatch(decoded);
+  if (publicId) {
+    return (await getMatchByPublicId(Number(publicId))) ?? getMatch(publicId);
+  }
+  return getMatch(decoded);
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
