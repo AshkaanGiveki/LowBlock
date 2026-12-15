@@ -1,4 +1,4 @@
-import { getMatches } from "@/lib/football/data";
+import type { MatchRecord } from "@/lib/football/data";
 import { getDb } from "@/lib/db/mongo";
 import { getFootballProvider } from "@/lib/football/providerRegistry";
 import { WOMENS_FIXTURE_MONGO_EXCLUSIONS, isSupportedMensFootballFixture } from "@/lib/football/fixtureEligibility";
@@ -35,7 +35,8 @@ function historicalQuery() {
 
 async function historicalMatches(month?: string) {
   const db = await getDb();
-  const rows = await db.collection<any>("matches").find(historicalQuery()).sort({ kickoffAt: 1 }).limit(100000).toArray();
+  const query = historicalQuery();
+  const rows = await db.collection<MatchRecord>("matches").find(query).sort({ kickoffAt: 1 }).limit(100000).toArray();
   return rows.filter((match) =>
     (!month || historicalMonth(match.kickoffAt) === month) &&
     isSupportedMensFootballFixture(match) &&
@@ -80,8 +81,17 @@ export async function entriesForSitemap(name: string): Promise<SitemapEntry[]> {
   if (name === "editorial") return ["/correct-score-predictions", "/football-prediction-strategy", "/how-scoring-works", "/help", "/results"].map((path) => ({ url: `${SITE_URL}${path}` }));
   if (name === "leagues") return LEAGUES.map((league) => ({ url: `${SITE_URL}/leagues/${league.code}` }));
   if (name === "matches") {
-    let matches: Awaited<ReturnType<typeof getMatches>> = [];
-    try { matches = await getMatches({ limit: 500 }); } catch (error) { const cached = lastGood.get(name); if (cached) return cached; throw error; }
+    let matches: MatchRecord[] = [];
+    try {
+      const db = await getDb();
+      const now = Date.now();
+      matches = await db.collection<MatchRecord>("matches").find({
+        ...historicalQuery(),
+        status: { $nin: ["FINISHED", "FT", "VOID", "CANCELLED", "POSTPONED"] },
+        kickoffAt: { $gte: new Date(now - 864e5), $lte: new Date(now + 14 * 864e5) },
+      }).sort({ kickoffAt: 1 }).limit(5000).toArray();
+      matches = matches.filter(isSupportedMensFootballFixture);
+    } catch (error) { const cached = lastGood.get(name); if (cached) return cached; throw error; }
     const entries = matches.filter((match) => !["FINISHED", "FT"].includes(String(match.status).toUpperCase()) && matchSeoEligibility(match) === "SEO_INDEXABLE").map((match) => ({ url: `${SITE_URL}${match.publicMatchId ? matchPublicPath(match) : `/matches/${encodeURIComponent(match.providerMatchId)}`}`, lastModified: match.updatedAt ?? match.kickoffAt }));
     lastGood.set(name, entries);
     return entries;
