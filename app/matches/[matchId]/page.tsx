@@ -21,7 +21,7 @@ async function matchFromParams(params: Props["params"]) {
     const match = await getMatchByPublicId(Number(publicId));
     if (match) return getMatch(match.providerMatchId);
     const legacy = await getMatch(publicId);
-    return legacy && matchPublicPath(legacy) === `/matches/${decoded}` ? legacy : null;
+    return legacy;
   }
   return getMatch(decoded);
 }
