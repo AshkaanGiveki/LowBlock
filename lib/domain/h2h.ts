@@ -5,7 +5,7 @@ import { getCanonicalLeaderboard, getLeaderboardSummary } from "@/lib/domain/lea
 import { currentUserId } from "@/lib/auth/session";
 import { env } from "@/lib/env";
 import { appScheduleDateKey, appLocalDateTimeToUtc, providerWeekDateKeys, appMatchesPageBounds } from "@/lib/football/scheduleWindow";
-import { isH2HCompetition } from "@/lib/football/leagues";
+import { getLeague } from "@/lib/football/leagues";
 import { h2hCompetitionBaseline, H2H_STRENGTH_VERSION } from "@/lib/domain/h2hTeamStrength";
 import { refreshH2HTeamRatings } from "@/lib/domain/h2hRatingEngine";
 import { ensureH2HIndexes } from "@/lib/db/mongo";
@@ -19,9 +19,9 @@ export const H2H_TOURNAMENT_WEIGHTS: Record<string, number> = {
   GB2: 1.05, IR1: 1.04, FRIENDLY: 1.00,
 };
 
-// Saudi Pro League fixtures are currently suspended and must not enter any
-// new H2H slate, even when they are present in the provider feed.
-export const H2H_EXCLUDED_LEAGUE_CODES = new Set(["SA1"]);
+// Super League does not exclude supported competitions. This deprecated export
+// remains empty for compatibility with older callers and persisted jobs.
+export const H2H_EXCLUDED_LEAGUE_CODES = new Set<string>();
 
 type RatingRow = { teamId?: string; centralTeamId?: string; rating: number };
 const ratings = new Map<string, number>(
@@ -112,37 +112,35 @@ function h2hTeamRating(
   const id = String(team?.centralTeamId ?? team?.teamId ?? "");
   const rating = id ? ratingMap.get(id) : undefined;
   if (rating !== undefined && Number.isFinite(rating) && rating > 0) return rating;
-  // Never score unseeded teams as zero. Every team gets a documented league
-  // prior, with actual match history calibrated separately in centralTeams.
-  return h2hCompetitionBaseline(String(match.leagueCode ?? ""));
+  // An uncoefficiented team contributes zero. It is still eligible when its
+  // opponent has a coefficient, but two unknown teams must not enter the slate.
+  return 0;
 }
 
+/** Every supported tournament has a coefficient; unspecified tournaments default to 1. */
 export function effectiveH2HTournamentWeight(code: string): number {
-  // Domestic and continental prestige is a modest modifier. In the previous
-  // formula it could outweigh the actual strength of both teams.
-  return 1 + ((H2H_TOURNAMENT_WEIGHTS[code] ?? 1) - 1) * 0.30;
+  const configured = H2H_TOURNAMENT_WEIGHTS[String(code).toUpperCase()];
+  return Number.isFinite(configured) && configured > 0 ? configured : 1;
 }
 
+/** Super League score = tournament coefficient × (home coefficient + away coefficient). */
 export function scoreH2HFixture(match: any, ratingMap: Map<string, number> = ratings): number | null {
-  const code = String(match.leagueCode ?? "");
   const home = h2hTeamRating(match, "home", ratingMap);
   const away = h2hTeamRating(match, "away", ratingMap);
-  if (!Number.isFinite(home) || !Number.isFinite(away)) return null;
-  const average = (home + away) / 2;
-  const lower = Math.min(home, away);
-  const competitiveBalance = 100 - Math.abs(home - away);
-  // One elite team against a much weaker side should not automatically
-  // outrank a closely contested matchup between two quality opponents.
-  const quality = 0.55 * average + 0.30 * lower + 0.15 * competitiveBalance;
-  return Math.round(quality * effectiveH2HTournamentWeight(code) * 100) / 100;
+  if (!Number.isFinite(home) || !Number.isFinite(away) || home + away <= 0) return null;
+  return Math.round(effectiveH2HTournamentWeight(String(match.leagueCode ?? "")) * (home + away) * 100) / 100;
 }
+
+// New product-facing names. The H2H aliases remain temporarily so old jobs
+// and persisted records continue to work without a destructive migration.
+export const SUPER_LEAGUE_TOURNAMENT_COEFFICIENTS = H2H_TOURNAMENT_WEIGHTS;
+export const scoreSuperLeagueFixture = scoreH2HFixture;
 
 function selectable(match: any, week: H2HWeek, ratingMap: Map<string, number>) {
   const date = kickoff(match.kickoffAt);
   const status = String(match.status ?? "").toUpperCase();
   return Boolean(
-    !H2H_EXCLUDED_LEAGUE_CODES.has(String(match.leagueCode ?? "").toUpperCase()) &&
-    isH2HCompetition(String(match.leagueCode ?? "")) &&
+    Boolean(getLeague(String(match.leagueCode ?? ""))) &&
     date && date >= week.start && date < week.end &&
       status === "SCHEDULED" && !match.duplicateOf &&
       scoreH2HFixture(match, ratingMap) !== null,
@@ -191,7 +189,7 @@ export function buildH2HSlates(matches: any[], week: H2HWeek, ratingMap: Map<str
         awayRating: h2hTeamRating(row.match, "away", ratingMap),
         tournamentWeight: effectiveH2HTournamentWeight(String(row.match.leagueCode)),
         ratingVersion: H2H_STRENGTH_VERSION,
-      selectionReason: "highest-score-with-four-to-five-daily-target",
+      selectionReason: "top-five-super-league-scores-for-source-date",
       })),
       firstKickoffAt,
       goldDeadline: firstKickoffAt,
@@ -365,7 +363,7 @@ export async function ensureCurrentH2HLeagues(db: Db, options: { batchIndex?: nu
   return { enabled: true, created, weekKey: week.key, batchIndex, batchSize, processedClubs: clubs.length, totalClubs, hasMore, refreshed };
 }
 
-/** Select the daily H2H slate as soon as that provider date is available. */
+/** Select the daily Super League slate from every supported fixture for a provider date. */
 export function buildH2HDailySlate(matches: any[], week: H2HWeek, sourceDate: string, ratingMap: Map<string, number> = ratings): H2HSlate | null {
   const matchday = providerWeekDateKeys(week.start).indexOf(sourceDate) + 1;
   if (matchday < 1) return null;
@@ -392,7 +390,7 @@ export function buildH2HDailySlate(matches: any[], week: H2HWeek, sourceDate: st
       homeRating: h2hTeamRating(row.match, "home", ratingMap),
       awayRating: h2hTeamRating(row.match, "away", ratingMap),
       tournamentWeight: effectiveH2HTournamentWeight(String(row.match.leagueCode)),
-      ratingVersion: H2H_STRENGTH_VERSION, selectionReason: "top-five-rated-matches-for-fetched-date",
+      ratingVersion: H2H_STRENGTH_VERSION, selectionReason: "top-five-super-league-scores-for-fetched-date",
     })),
     firstKickoffAt, goldDeadline: firstKickoffAt,
   };
@@ -639,3 +637,8 @@ export async function publicH2HLeague(db: Db, league: any, viewerId: string) {
     slates: league.slates.map((slate: H2HSlate) => ({ ...slate, sourceDate: slate.sourceDate || (kickoff(slate.firstKickoffAt) ? appScheduleDateKey(kickoff(slate.firstKickoffAt)!) : providerWeekDateKeys(new Date(league.startsAt))[slate.matchday - 1]), fixtures: slate.fixtures.map((fixture) => { const homeLogo = centralLogos.get(fixture.homeTeam?.centralTeamId) || fixture.homeTeam?.logoUrl || null; const awayLogo = centralLogos.get(fixture.awayTeam?.centralTeamId) || fixture.awayTeam?.logoUrl || null; return { ...fixture, homeTeam: { ...canonicalTeam(fixture.homeTeam), logo: homeLogo, logoUrl: homeLogo }, awayTeam: { ...canonicalTeam(fixture.awayTeam), logo: awayLogo, logoUrl: awayLogo }, kickoffAt: fixture.kickoffAt, prediction: predictions.find((p) => String(p.matchId) === fixture.matchId) ?? null, opponentPredictions: new Date() >= new Date(fixture.kickoffAt) ? revealed.filter((p) => String(p.matchId) === fixture.matchId && String(p.userId) !== viewerId) : [], isGold: goldBySlate.get(slate.matchday) === fixture.matchId }; }) })),
   };
 }
+
+// New product-facing aliases. Existing H2H exports remain for backward compatibility.
+export const ensureCurrentSuperLeagueLeagues = ensureCurrentH2HLeagues;
+export const settleSuperLeagueLeagues = settleH2HLeagues;
+export const refreshActiveSuperLeagueResults = refreshActiveH2HResults;
