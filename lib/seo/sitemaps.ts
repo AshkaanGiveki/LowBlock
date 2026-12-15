@@ -14,7 +14,9 @@ const lastGood = new Map<string, SitemapEntry[]>();
 const historicalMonthFormatter = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit" });
 
 function historicalMonth(value: Date | string) {
-  const parts = historicalMonthFormatter.formatToParts(new Date(value));
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  const parts = historicalMonthFormatter.formatToParts(date);
   const year = parts.find((part) => part.type === "year")?.value;
   const month = parts.find((part) => part.type === "month")?.value;
   return year && month ? `${year}-${month}` : null;
@@ -96,8 +98,8 @@ export async function entriesForSitemap(name: string): Promise<SitemapEntry[]> {
     try {
       const db = await getDb();
       const teams = await db.collection<any>("teams").find({}, { projection: { name: 1, sourceName: 1, slug: 1, updatedAt: 1 } }).limit(2000).toArray();
-      const entries = teams.filter((team) => team.name || team.sourceName).map((team) => ({ url: `${SITE_URL}/teams/${team.slug || cleanTeamSlug(team.name || team.sourceName)}`, lastModified: team.updatedAt }));
-    lastGood.set(name, entries);
+      const entries = teams.filter((team) => team.slug && (team.name || team.sourceName)).map((team) => ({ url: `${SITE_URL}/teams/${team.slug || cleanTeamSlug(team.name || team.sourceName)}`, lastModified: team.updatedAt }));
+      lastGood.set(name, entries);
       return entries;
     } catch (error) { const cached = lastGood.get(name); if (cached) return cached; throw error; }
   }
@@ -105,7 +107,8 @@ export async function entriesForSitemap(name: string): Promise<SitemapEntry[]> {
 }
 
 export function sitemapXml(entries: SitemapEntry[], includeIndex = false) {
+  entries = [...new Map(entries.map((entry) => [entry.url, entry])).values()];
   const escape = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
   if (includeIndex) return `<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries.map((entry) => `<sitemap><loc>${escape(entry.url)}</loc></sitemap>`).join("")}</sitemapindex>`;
-  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries.map((entry) => `<url><loc>${escape(entry.url)}</loc>${entry.lastModified ? `<lastmod>${new Date(entry.lastModified).toISOString()}</lastmod>` : ""}</url>`).join("")}</urlset>`;
+  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries.map((entry) => `<url><loc>${escape(entry.url)}</loc>${entry.lastModified && Number.isFinite(new Date(entry.lastModified).getTime()) ? `<lastmod>${new Date(entry.lastModified).toISOString()}</lastmod>` : ""}</url>`).join("")}</urlset>`;
 }
