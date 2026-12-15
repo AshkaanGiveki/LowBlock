@@ -170,7 +170,7 @@ export default function SuperLeagueBoard() {
       setOverviewFailed(false);
     }
     try {
-      const next = await fetchJson("/api/h2h/current");
+      const next = await fetchJson("/api/superleague/current");
       if (requestId !== overviewRequestRef.current) return;
       setData(next);
       setOverviewFailed(false);
