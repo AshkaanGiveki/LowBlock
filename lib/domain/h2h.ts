@@ -6,7 +6,7 @@ import { currentUserId } from "@/lib/auth/session";
 import { env } from "@/lib/env";
 import { appScheduleDateKey, appLocalDateTimeToUtc, providerWeekDateKeys, appMatchesPageBounds } from "@/lib/football/scheduleWindow";
 import { getLeague } from "@/lib/football/leagues";
-import { h2hCompetitionBaseline, H2H_STRENGTH_VERSION } from "@/lib/domain/h2hTeamStrength";
+import { H2H_STRENGTH_VERSION } from "@/lib/domain/h2hTeamStrength";
 import { refreshH2HTeamRatings } from "@/lib/domain/h2hRatingEngine";
 import { ensureH2HIndexes } from "@/lib/db/mongo";
 import { centralTeamLogo } from "@/lib/football/centralTeams";
