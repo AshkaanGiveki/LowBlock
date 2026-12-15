@@ -71,18 +71,6 @@ export default async function MatchPage({ params }: Props) {
   const home = teamName("en", match.homeTeam.id, match.homeTeam.name, undefined, match.homeTeam.faName);
   const away = teamName("en", match.awayTeam.id, match.awayTeam.name, undefined, match.awayTeam.faName);
   const canonicalUrl = `https://lowblock.ir${canonicalPath ?? `/matches/${encodeURIComponent(match.providerMatchId)}`}`;
-  const eventJsonLd = {
-    "@context": "https://schema.org",
-    "@type": "SportsEvent",
-    name: `${home} vs ${away}`,
-    sport: "Football",
-    description: `Public football prediction page for ${home} vs ${away}${league ? ` in the ${league.enName}` : ""}.`,
-    identifier: match.providerMatchId,
-    startDate: new Date(match.kickoffAt).toISOString(),
-    competitor: [{ "@type": "SportsTeam", name: home }, { "@type": "SportsTeam", name: away }],
-    url: canonicalUrl,
-  };
-
   const breadcrumbJsonLd = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
@@ -99,7 +87,7 @@ export default async function MatchPage({ params }: Props) {
     <MatchPageExperience match={clientMatch} initial={pick && { homeGoals: pick.homeGoals, awayGoals: pick.awayGoals }}
       leagueName={league?.enName ?? "Football match"} leagueFaName={league?.faName ?? "مسابقه فوتبال"} leagueCode={league?.code}
       relatedMatches={relatedMatches} showIntelligence={intelligenceEnabled} />
-    <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(eventJsonLd).replace(/</g, "\\u003c") }} />
+    {/* SportsEvent rich results require verified venue data; omit rather than publish incomplete markup. */}
     <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd).replace(/</g, "\\u003c") }} />
   </>;
 }
