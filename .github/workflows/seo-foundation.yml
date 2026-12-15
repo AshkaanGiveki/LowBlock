@@ -1,0 +1,37 @@
+name: SEO foundation validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/sitemap.xml/**"
+      - "app/sitemap-index.xml/**"
+      - "app/sitemaps/**"
+      - "app/matches/[[]matchId[]]/**"
+      - "app/teams/[[]slug[]]/**"
+      - "lib/seo/**"
+      - "lib/domain/h2h.ts"
+      - "tests/seo-*.test.ts"
+      - ".github/workflows/seo-foundation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: TypeScript validation
+        run: npm run lint
+      - name: SEO sitemap regression tests
+        run: npx vitest run tests/seo-sitemaps.test.ts tests/seo-sitemap-regression.test.ts
+      - name: Production build
+        run: npm run build
