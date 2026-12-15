@@ -126,10 +126,10 @@ export function MatchInsightsPanel({ matchId, initialMatch }: { matchId: string;
   );
   const context: Context = { language, t, home: matchData?.homeTeam ?? initialMatch?.homeTeam ?? {}, away: matchData?.awayTeam ?? initialMatch?.awayTeam ?? {} };
   const tabs = [
-    { id: "lineups", label: t("ترکیب", "Lineups"), icon: Users },
-    { id: "standings", label: t("جدول", "Standings"), icon: ListOrdered },
-    { id: "form", label: t("فرم", "Form"), icon: Activity },
-    { id: "h2h", label: t("تقابل", "H2H"), icon: Swords },
+    { id: "lineups", label: t("ترکیب", "Lineups"), hint: t("بازیکنان", "Players"), icon: Users, tone: "from-emerald-400 to-teal-300" },
+    { id: "standings", label: t("جدول", "Standings"), hint: t("رتبه‌ها", "Table"), icon: ListOrdered, tone: "from-sky-400 to-cyan-300" },
+    { id: "form", label: t("فرم", "Form"), hint: t("آخرین بازی‌ها", "Recent games"), icon: Activity, tone: "from-amber-300 to-orange-300" },
+    { id: "h2h", label: t("تقابل", "Head-to-head"), hint: t("رویارویی", "Rivalry"), icon: Swords, tone: "from-fuchsia-300 to-violet-300" },
   ] as const;
   const localForm = intelligence?.historical?.local?.form;
   const providerForm = intelligence?.historical?.providerHistory?.form;
@@ -151,8 +151,37 @@ export function MatchInsightsPanel({ matchId, initialMatch }: { matchId: string;
       animate={{ opacity: 1, height: "auto" }}
       className="space-y-4 overflow-hidden"
     >
-      <nav className="flex gap-1 overflow-x-auto rounded-2xl border border-white/10 bg-[#0b1511] p-1" aria-label={t("اطلاعات مسابقه", "Match information")}>
-        {tabs.map(({id, label, icon: Icon}) => <button key={id} type="button" onClick={() => setActiveTab(id)} className={`flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-[10px] font-black transition sm:text-xs ${activeTab === id ? "bg-brand text-white shadow-lg" : "text-white/55 hover:text-white"}`}><Icon size={14} />{label}</button>)}
+      <nav
+        className="relative overflow-x-auto rounded-[1.35rem] border border-white/[.1] bg-[#07120d] p-1.5 shadow-[0_14px_38px_rgba(0,0,0,.2)]"
+        aria-label={t("اطلاعات مسابقه", "Match information")}
+      >
+        <div className="grid min-w-[31rem] grid-cols-4 gap-1">
+          {tabs.map(({ id, label, hint, icon: Icon, tone }, index) => {
+            const selected = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                aria-pressed={selected}
+                className={`group relative min-w-0 overflow-hidden rounded-xl px-2 py-2.5 text-start transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/80 ${selected ? "bg-white/[.1] text-white shadow-[0_8px_24px_rgba(0,0,0,.22)]" : "text-white/50 hover:bg-white/[.055] hover:text-white/90"}`}
+              >
+                <span className={`absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r ${tone} transition-opacity ${selected ? "opacity-100" : "opacity-0 group-hover:opacity-70"}`} />
+                <span className="flex items-center gap-2">
+                  <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg border transition ${selected ? "border-white/20 bg-white/[.12]" : "border-white/[.08] bg-black/10"}`}>
+                    <Icon size={15} strokeWidth={2.2} />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-[11px] font-black leading-4 sm:text-xs">{label}</span>
+                    <span className={`block truncate text-[9px] font-medium leading-3 ${selected ? "text-white/55" : "text-white/30"}`}>{hint}</span>
+                  </span>
+                  <span className={`ms-auto hidden h-5 min-w-5 place-items-center rounded-full text-[9px] font-black sm:grid ${selected ? "bg-brand text-[#06110b]" : "bg-white/[.07] text-white/35"}`}>{index + 1}</span>
+                </span>
+                <span className={`absolute bottom-0 start-3 end-3 h-0.5 rounded-full bg-brand transition-transform duration-200 ${selected ? "scale-x-100" : "scale-x-0"}`} />
+              </button>
+            );
+          })}
+        </div>
       </nav>
       {activeTab === "lineups" && hasLineups && matchData ? (
         <PitchLineup
