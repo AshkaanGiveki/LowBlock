@@ -74,7 +74,10 @@ function splitPlayers(players: Player[], counts: number[]) {
   return counts.map(count => {
     const row = players.slice(index, index + count);
     index += count;
-    return row;
+    // Provider lineups are ordered from the team's natural left-to-right
+    // perspective. The pitch is rendered from a fixed camera, so reverse every
+    // row to keep the visual placement consistent for both languages and sides.
+    return [...row].reverse();
   }).reverse();
 }
 
