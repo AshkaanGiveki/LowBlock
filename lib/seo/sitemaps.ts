@@ -1,4 +1,4 @@
-import { getMatches } from "@/lib/football/data";
+import type { MatchRecord } from "@/lib/football/data";
 import { getDb } from "@/lib/db/mongo";
 import { getFootballProvider } from "@/lib/football/providerRegistry";
 import { WOMENS_FIXTURE_MONGO_EXCLUSIONS, isSupportedMensFootballFixture } from "@/lib/football/fixtureEligibility";
@@ -14,7 +14,9 @@ const lastGood = new Map<string, SitemapEntry[]>();
 const historicalMonthFormatter = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit" });
 
 function historicalMonth(value: Date | string) {
-  const parts = historicalMonthFormatter.formatToParts(new Date(value));
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return null;
+  const parts = historicalMonthFormatter.formatToParts(date);
   const year = parts.find((part) => part.type === "year")?.value;
   const month = parts.find((part) => part.type === "month")?.value;
   return year && month ? `${year}-${month}` : null;
@@ -33,7 +35,8 @@ function historicalQuery() {
 
 async function historicalMatches(month?: string) {
   const db = await getDb();
-  const rows = await db.collection<any>("matches").find(historicalQuery()).sort({ kickoffAt: 1 }).limit(100000).toArray();
+  const query = historicalQuery();
+  const rows = await db.collection<MatchRecord>("matches").find(query).sort({ kickoffAt: 1 }).limit(100000).toArray();
   return rows.filter((match) =>
     (!month || historicalMonth(match.kickoffAt) === month) &&
     isSupportedMensFootballFixture(match) &&
@@ -42,63 +45,80 @@ async function historicalMatches(month?: string) {
 }
 
 export async function historicalResultSitemapNames() {
-  const names = new Set<string>();
-  try {
-    const rows = await historicalMatches();
-    for (const month of rows.map((match) => historicalMonth(match.kickoffAt)).filter(Boolean)) {
-      names.add(`matches-results-${month}-0001.xml.gz`);
-    }
-  } catch {
-    // The index must remain available even if the historical query is temporarily unavailable.
-  }
-  // Keep a deterministic archive window discoverable so cached index responses never
-  // hide older result months. Empty months simply return an empty urlset.
-  const cursor = new Date();
-  cursor.setUTCDate(1);
-  for (let offset = 0; offset < 36; offset += 1) {
-    const year = cursor.getUTCFullYear();
-    const month = String(cursor.getUTCMonth() + 1).padStart(2, "0");
-    names.add(`matches-results-${year}-${month}-0001.xml.gz`);
-    cursor.setUTCMonth(cursor.getUTCMonth() - 1);
-  }
-  return [...names].sort();
+  const rows = await historicalMatches();
+  return [...new Set(rows.map((match) => historicalMonth(match.kickoffAt))
+    .filter((month): month is string => Boolean(month))
+    .map((month) => `matches-results-${month}-0001.xml.gz`))].sort();
 }
 
-const staticPaths = ["", "/football-predictions", "/football-predictions/today", "/football-predictions/tomorrow", "/correct-score-predictions", "/football-prediction-strategy", "/results", "/how-scoring-works", "/telegram-football-predictions", "/bale-football-predictions", "/lowblock", "/lowblock/standings", "/leaderboard", "/help", "/fa", "/en", ...["fa", "en"].flatMap((locale) => ["football-predictions", "how-scoring-works", "telegram-football-predictions", "bale-football-predictions"].map((slug) => `/${locale}/${slug}`))];
+export async function sitemapIndexEntries(): Promise<SitemapEntry[]> {
+  const children = ["core.xml.gz", "locales-fa.xml.gz", "locales-en.xml.gz", "leagues.xml.gz", "editorial-0001.xml.gz"];
+  const [teams, matches, historical] = await Promise.all([
+    entriesForSitemap("teams"), entriesForSitemap("matches"), historicalResultSitemapNames(),
+  ]);
+  if (teams.length) children.push("teams-0001.xml.gz");
+  if (matches.length) children.push("matches-active-0001.xml.gz");
+  children.push(...historical);
+  return children.map((name) => ({ url: `${SITE_URL}/sitemaps/${name}` }));
+}
+
+export async function sitemapIndexResponse() {
+  try {
+    return new Response(sitemapXml(await sitemapIndexEntries(), true), {
+      headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public, max-age=300, stale-while-revalidate=600" },
+    });
+  } catch {
+    return new Response("Sitemap temporarily unavailable", { status: 503, headers: { "Retry-After": "300", "Cache-Control": "no-store" } });
+  }
+}
+
+const staticPaths = ["", "/matches", "/football-predictions", "/football-predictions/today", "/football-predictions/tomorrow", "/correct-score-predictions", "/football-prediction-strategy", "/results", "/how-scoring-works", "/telegram-football-predictions", "/bale-football-predictions", "/lowblock", "/lowblock/standings", "/leaderboard", "/help", "/fa", "/en", ...["fa", "en"].flatMap((locale) => ["football-predictions", "how-scoring-works", "telegram-football-predictions", "bale-football-predictions"].map((slug) => `/${locale}/${slug}`))];
 
 export async function entriesForSitemap(name: string): Promise<SitemapEntry[]> {
-  if (name === "static") return staticPaths.map((path) => ({ url: `${SITE_URL}${path}` }));
+  if (name === "static") return staticPaths.filter((path) => !/^\/(fa|en)(\/|$)/.test(path) && !["/correct-score-predictions", "/football-prediction-strategy", "/how-scoring-works", "/help", "/results"].includes(path)).map((path) => ({ url: `${SITE_URL}${path}` }));
   if (name === "locales-fa") return staticPaths.filter((path) => path === "/fa" || path.startsWith("/fa/")).map((path) => ({ url: `${SITE_URL}${path}` }));
   if (name === "locales-en") return staticPaths.filter((path) => path === "/en" || path.startsWith("/en/")).map((path) => ({ url: `${SITE_URL}${path}` }));
   if (name === "editorial") return ["/correct-score-predictions", "/football-prediction-strategy", "/how-scoring-works", "/help", "/results"].map((path) => ({ url: `${SITE_URL}${path}` }));
   if (name === "leagues") return LEAGUES.map((league) => ({ url: `${SITE_URL}/leagues/${league.code}` }));
   if (name === "matches") {
-    let matches: Awaited<ReturnType<typeof getMatches>> = [];
-    try { matches = await getMatches({ limit: 500 }); } catch { matches = []; }
-    const entries = matches.filter((match) => matchSeoEligibility(match) === "SEO_INDEXABLE").map((match) => ({ url: `${SITE_URL}${matchPublicPath(match)}`, lastModified: match.updatedAt ?? match.kickoffAt }));
-    if (entries.length) lastGood.set(name, entries);
-    return entries.length ? entries : (lastGood.get(name) ?? []);
+    let matches: MatchRecord[] = [];
+    try {
+      const db = await getDb();
+      const now = Date.now();
+      matches = await db.collection<MatchRecord>("matches").find({
+        ...historicalQuery(),
+        status: { $nin: ["FINISHED", "FT", "VOID", "CANCELLED", "POSTPONED"] },
+        kickoffAt: { $gte: new Date(now - 864e5), $lte: new Date(now + 14 * 864e5) },
+      }).sort({ kickoffAt: 1 }).limit(5000).toArray();
+      matches = matches.filter(isSupportedMensFootballFixture);
+    } catch (error) { const cached = lastGood.get(name); if (cached) return cached; throw error; }
+    const entries = matches.filter((match) => !["FINISHED", "FT"].includes(String(match.status).toUpperCase()) && matchSeoEligibility(match) === "SEO_INDEXABLE").map((match) => ({ url: `${SITE_URL}${match.publicMatchId ? matchPublicPath(match) : `/matches/${encodeURIComponent(match.providerMatchId)}`}`, lastModified: match.updatedAt ?? match.kickoffAt }));
+    lastGood.set(name, entries);
+    return entries;
   }
   const resultName = /^matches-results-(\d{4}-\d{2})(?:-0001)?(?:\.xml\.gz)?$/.exec(name);
   if (resultName) {
     let matches: any[] = [];
-    try { matches = await historicalMatches(resultName[1]); } catch { matches = []; }
-    const entries = matches.map((match) => ({ url: `${SITE_URL}${matchPublicPath(match)}`, lastModified: match.updatedAt ?? match.kickoffAt }));
-    if (entries.length) lastGood.set(name, entries);
-    return entries.length ? entries : (lastGood.get(name) ?? []);
+    try { matches = await historicalMatches(resultName[1]); } catch (error) { const cached = lastGood.get(name); if (cached) return cached; throw error; }
+    const entries = matches.map((match) => ({ url: `${SITE_URL}${match.publicMatchId ? matchPublicPath(match) : `/matches/${encodeURIComponent(match.providerMatchId)}`}`, lastModified: match.updatedAt ?? match.kickoffAt }));
+    lastGood.set(name, entries);
+    return entries;
   }
   if (name === "teams") {
     try {
       const db = await getDb();
       const teams = await db.collection<any>("teams").find({}, { projection: { name: 1, sourceName: 1, slug: 1, updatedAt: 1 } }).limit(2000).toArray();
-      return teams.filter((team) => team.name || team.sourceName).map((team) => ({ url: `${SITE_URL}/teams/${team.slug || cleanTeamSlug(team.name || team.sourceName)}`, lastModified: team.updatedAt }));
-    } catch { return lastGood.get(name) ?? []; }
+      const entries = teams.filter((team) => team.slug && (team.name || team.sourceName)).map((team) => ({ url: `${SITE_URL}/teams/${team.slug || cleanTeamSlug(team.name || team.sourceName)}`, lastModified: team.updatedAt }));
+      lastGood.set(name, entries);
+      return entries;
+    } catch (error) { const cached = lastGood.get(name); if (cached) return cached; throw error; }
   }
   return [];
 }
 
 export function sitemapXml(entries: SitemapEntry[], includeIndex = false) {
+  entries = [...new Map(entries.map((entry) => [entry.url, entry])).values()];
   const escape = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
   if (includeIndex) return `<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries.map((entry) => `<sitemap><loc>${escape(entry.url)}</loc></sitemap>`).join("")}</sitemapindex>`;
-  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries.map((entry) => `<url><loc>${escape(entry.url)}</loc>${entry.lastModified ? `<lastmod>${new Date(entry.lastModified).toISOString()}</lastmod>` : ""}</url>`).join("")}</urlset>`;
+  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries.map((entry) => `<url><loc>${escape(entry.url)}</loc>${entry.lastModified && Number.isFinite(new Date(entry.lastModified).getTime()) ? `<lastmod>${new Date(entry.lastModified).toISOString()}</lastmod>` : ""}</url>`).join("")}</urlset>`;
 }
