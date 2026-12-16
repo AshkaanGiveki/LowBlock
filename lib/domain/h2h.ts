@@ -134,7 +134,8 @@ export function scoreH2HFixture(match: any, ratingMap: Map<string, number> = rat
 // New product-facing names. The H2H aliases remain temporarily so old jobs
 // and persisted records continue to work without a destructive migration.
 export const SUPER_LEAGUE_TOURNAMENT_COEFFICIENTS = H2H_TOURNAMENT_WEIGHTS;
-export const scoreSuperLeagueFixture = scoreH2HFixture;\nexport const effectiveSuperLeagueTournamentCoefficient = effectiveH2HTournamentWeight;
+export const scoreSuperLeagueFixture = scoreH2HFixture;
+export const effectiveSuperLeagueTournamentCoefficient = effectiveH2HTournamentWeight;
 
 function selectable(match: any, week: H2HWeek, ratingMap: Map<string, number>) {
   const date = kickoff(match.kickoffAt);
