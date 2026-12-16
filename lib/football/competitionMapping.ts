@@ -68,6 +68,14 @@ export const COMPETITION_MAPPINGS: readonly CompetitionMappingEntry[] = [
     aliases: ["FIFA World Cup", "World Cup"],
   },
   {
+    code: "FIFA_IC",
+    apiSportsId: 19,
+    sportsApiUniqueTournamentId: 23674,
+    expectedCategories: ["World", "world", "International", "international"],
+    slugs: ["fifa-intercontinental-cup", "intercontinental-cup"],
+    aliases: ["FIFA Intercontinental Cup", "Intercontinental Cup"],
+  },
+  {
     code: "WC_U17",
     apiSportsId: 415,
     sportsApiUniqueTournamentId: 279,
