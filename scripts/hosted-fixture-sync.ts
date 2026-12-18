@@ -30,7 +30,7 @@ async function plan() {
   const quota = await getSportsApiQuota();
   // Preserve capacity for independent result reconciliation. Unused hosted
   // reservations are refunded transactionally after the artifact is imported.
-  const allowance = tasks.length ? Math.max(0, Math.min(32, (quota.remaining ?? 0) - 12)) : 0;
+  const allowance = tasks.length ? Math.max(0, Math.min(8, (quota.remaining ?? 0) - 4)) : 0;
   const id = `${process.env.GITHUB_RUN_ID || now.getTime()}:${process.env.GITHUB_RUN_ATTEMPT || 1}`;
   const day = now.toISOString().slice(0, 10);
   const fingerprint = createHash("sha256").update(env.SPORTSAPI_API_KEY || "missing").digest("hex").slice(0, 16);
