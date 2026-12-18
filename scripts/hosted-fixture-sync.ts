@@ -28,7 +28,7 @@ async function plan() {
       tasks.push({ date, page: 1, headOnly: true });
   }
   const quota = await getSportsApiQuota();
-  // Preserve capacity for independent result reconciliation. Unused hosted
+  // Keep four request slots for the daily result reconciliation path. Unused hosted
   // reservations are refunded transactionally after the artifact is imported.
   const allowance = tasks.length ? Math.max(0, Math.min(8, (quota.remaining ?? 0) - 4)) : 0;
   const id = `${process.env.GITHUB_RUN_ID || now.getTime()}:${process.env.GITHUB_RUN_ATTEMPT || 1}`;
