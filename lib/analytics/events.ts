@@ -9,8 +9,15 @@ export type AnalyticsEventProperties = {
   language?: string;
   prediction_mode?: "registered" | "guest";
 };
+const CONSENT_KEY = "lowblock_analytics_consent";
+
+export function hasAnalyticsConsent() {
+  if (typeof window === "undefined") return false;
+  return window.localStorage.getItem(CONSENT_KEY) === "granted";
+}
+
 export function trackAnalyticsEvent(event: AnalyticsEventName, properties: AnalyticsEventProperties = {}) {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || !hasAnalyticsConsent()) return;
   const dataLayerWindow = window as Window & {
     dataLayer?: Array<Record<string, string>>;
   };
