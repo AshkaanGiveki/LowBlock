@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { AuthShell } from "@/components/AuthShell";
 import { useLanguage } from "@/components/LanguageProvider";
 import { migrateGuestPredictions } from "@/lib/predictions/guestStorage";
+import { trackAnalyticsEvent } from "@/lib/analytics/events";
 
 export default function SignupForm() {
   const router = useRouter();
@@ -34,6 +35,7 @@ export default function SignupForm() {
       return;
     }
     await migrateGuestPredictions();
+    trackAnalyticsEvent("sign_up", { language: t("fa", "en") });
     router.push(
       new URLSearchParams(window.location.search).get("returnTo") || "/matches",
     );
