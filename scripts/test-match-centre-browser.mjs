@@ -182,9 +182,13 @@ async function checkHomeAndAway(panel, language, home, away) {
   } else if (await pitch.getByRole("listitem").last().locator('[class*="_initial"]').count() === 0) {
     throw Error("Missing portrait has no deliberate fallback");
   }
-  const missing=language==="fa" ? pitch.getByRole("listitem").nth(7) : pitch.getByRole("listitem").filter({hasText:"J. Mendez"});
+  const missing=language==="fa" ? pitch.getByRole("listitem").nth(7) : pitch.locator('li[title="J. Mendez"]');
   await missing.scrollIntoViewIfNeeded();
-  await missing.locator("img").waitFor({state:"detached"});
+  // Missing provider images now deliberately render the local placeholder.
+  const placeholder = missing.locator('img[src="/images/player-placeholder.svg"]');
+  await placeholder.waitFor({state:"visible"});
+  await placeholder.evaluate(img => img.decode());
+  if (!await placeholder.evaluate(img => img.naturalWidth > 0)) throw Error("Missing portrait fallback failed to render");
   if(await missing.locator("bdi").last().evaluate(el=>getComputedStyle(el).whiteSpace!=="nowrap"))throw Error("Player name is allowed to wrap");
   const faceClear=await pitch.getByRole("listitem").last().evaluate(card=>{
     const portrait=card;
