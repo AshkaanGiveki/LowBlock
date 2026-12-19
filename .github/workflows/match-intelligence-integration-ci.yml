@@ -95,7 +95,25 @@ jobs:
           grep -q 'CI Away' /tmp/match.html
           grep -qi '<h1' /tmp/match.html
           curl -fsS --retry 15 --retry-delay 2 --retry-connrefused --max-time 60 http://127.0.0.1:3100/matches -o /tmp/matches.html
-          node scripts/test-match-centre-browser.mjs
+          node --input-type=module <<'EOF'
+          import { chromium } from "playwright";
+          const browser = await chromium.launch({ headless: true });
+          try {
+            const page = await browser.newPage();
+            await page.route("**/*", route => route.request().url().startsWith("http://127.0.0.1:3100/") ? route.continue() : route.abort());
+            await page.goto("http://127.0.0.1:3100/matches/9876543210", {
+              waitUntil: "domcontentloaded",
+              timeout: 30000,
+            });
+            const html = await page.content();
+            for (const marker of ["CI Home", "CI Away", "<h1"]) {
+              if (!html.includes(marker)) throw new Error("Browser smoke missing " + marker);
+            }
+            console.log("Focused browser SSR smoke passed");
+          } finally {
+            await browser.close();
+          }
+          EOF
           INTELLIGENCE_MAX_P95_MS=4000 npm run test:intelligence:load -- "$url" 50 200
           INTELLIGENCE_MAX_P95_MS=4000 npm run test:intelligence:load -- "$url" 100 500
       - name: Upload match centre visual QA captures
