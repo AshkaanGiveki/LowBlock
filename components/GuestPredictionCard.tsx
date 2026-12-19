@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useLanguage } from "@/components/LanguageProvider";
 import { PredictionDrawer } from "@/components/PredictionCard";
 import { writeGuestPrediction } from "@/lib/predictions/guestStorage";
+import { trackAnalyticsEvent } from "@/lib/analytics/events";
 
 type Match = {
   providerMatchId: string;
@@ -50,6 +51,7 @@ export function GuestPredictionCard({
         homeGoals: payload.homeGoals,
         awayGoals: payload.awayGoals,
       };
+      trackAnalyticsEvent("prediction_submitted", { match_id: match.providerMatchId, language, prediction_mode: "guest" });
       onSaved(
         !writeGuestPrediction({
           receipt: data.receipt,
