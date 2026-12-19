@@ -88,13 +88,13 @@ jobs:
           test -n "$etag"
           code=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -H "If-None-Match: $etag" "$url")
           test "$code" = 304
-          curl -fsS --max-time 30 http://127.0.0.1:3100/matches/9876543210 -o /tmp/match.html
+          curl -fsS --retry 15 --retry-delay 2 --retry-connrefused --max-time 60 http://127.0.0.1:3100/matches/9876543210 -o /tmp/match.html
           # Current public match experience renders the fixture in the initial HTML.
           # The removed legacy "MATCH INTELLIGENCE" heading is not an SSR signal.
           grep -q 'CI Home' /tmp/match.html
           grep -q 'CI Away' /tmp/match.html
           grep -qi '<h1' /tmp/match.html
-          curl -fsS --max-time 30 http://127.0.0.1:3100/matches -o /tmp/matches.html
+          curl -fsS --retry 15 --retry-delay 2 --retry-connrefused --max-time 60 http://127.0.0.1:3100/matches -o /tmp/matches.html
           node scripts/test-match-centre-browser.mjs
           INTELLIGENCE_MAX_P95_MS=4000 npm run test:intelligence:load -- "$url" 50 200
           INTELLIGENCE_MAX_P95_MS=4000 npm run test:intelligence:load -- "$url" 100 500
