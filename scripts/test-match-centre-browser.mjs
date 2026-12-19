@@ -2,7 +2,7 @@
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 const origin = process.env.LOWBLOCK_TEST_ORIGIN ?? "http://127.0.0.1:3100";
-let url = origin + "/matches/9876543210";
+let url = origin + (process.env.LOWBLOCK_CI_MATCH_PATH ?? "/matches/9876543210");
 const payload = await fetch(origin + "/api/matches/9876543210/intelligence").then(r => r.json());
 if (payload.match?.providerMatchId !== "9876543210") throw new Error("Expected synthetic fixture");
 const playerNames = ["K. Wallace", "T. Evans", "J. Mendez", "C. Grant", "N. Okafor", "R. Silva", "A. Reid", "L. Park", "D. Cole", "E. Brooks", "M. Torres"];
@@ -18,8 +18,8 @@ const matchPage = await fetch(url);
 if (!matchPage.ok) throw Error("Match page HTTP " + matchPage.status);
 url = matchPage.url;
 console.log("Browser QA match page: " + url);
-if(payload.match.elapsed!==32 || payload.live?.score?.elapsed!==32 || liveFixture.score?.elapsed!==32 ||
-  listing.matches.find(m=>m.providerMatchId==="9876543210")?.elapsed!==32)throw Error("Verified minute missing from a match API");
+const minuteByEndpoint = { intelligenceMatch: payload.match.elapsed, intelligenceScore: payload.live?.score?.elapsed, live: liveFixture.score?.elapsed, listing: listing.matches.find(m=>m.providerMatchId==="9876543210")?.elapsed };
+if (Object.values(minuteByEndpoint).some(minute => minute !== 32)) throw Error("Verified minute missing from a match API: " + JSON.stringify(minuteByEndpoint));
 const matchIds=new Set(listing.matches.map(m=>m.providerMatchId));
 for(const id of ["9876543211","9876543213","9876543215"])if(!matchIds.has(id))throw Error("Missing date-window fixture: "+id);
 for(const id of ["9876543212","9876543214"])if(matchIds.has(id))throw Error("Out-of-window fixture: "+id);
