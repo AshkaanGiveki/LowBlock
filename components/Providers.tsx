@@ -8,6 +8,7 @@ import { LanguageProvider } from "@/components/LanguageProvider";
 import { ToastProvider } from "@/components/ToastProvider";
 import { AwardReveal } from "@/components/AwardReveal";
 import { PlatformBootstrap } from "@/components/PlatformBootstrap";
+import { AnalyticsConsent } from "@/components/AnalyticsConsent";
 
 export function Providers({ children, initialLanguage = "fa" }: { children: React.ReactNode; initialLanguage?: "fa" | "en" }) {
   const [queryClient] = useState(
@@ -26,6 +27,7 @@ export function Providers({ children, initialLanguage = "fa" }: { children: Reac
           <ToastProvider>
             <PlatformBootstrap />
             {children}
+            <AnalyticsConsent />
             <AwardReveal />
           </ToastProvider>
         </LanguageProvider>
