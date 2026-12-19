@@ -2,7 +2,7 @@
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 const origin = process.env.LOWBLOCK_TEST_ORIGIN ?? "http://127.0.0.1:3100";
-const url = origin + "/matches/9876543210";
+let url = origin + "/matches/9876543210";
 const payload = await fetch(origin + "/api/matches/9876543210/intelligence").then(r => r.json());
 if (payload.match?.providerMatchId !== "9876543210") throw new Error("Expected synthetic fixture");
 const playerNames = ["K. Wallace", "T. Evans", "J. Mendez", "C. Grant", "N. Okafor", "R. Silva", "A. Reid", "L. Park", "D. Cole", "E. Brooks", "M. Torres"];
@@ -13,6 +13,11 @@ const empty={...payload,live:null,historical:null,availability:{}};
 const tabs=["predictions","stats","timeline","lineups","replay","h2h","form","standings"];
 const listing=await fetch(origin+"/api/matches?limit=50").then(r=>r.json());
 const liveFixture=await fetch(origin+"/api/matches/9876543210/live").then(r=>r.json());
+// The fixture listing can allocate stable public IDs; follow the canonical redirect.
+const matchPage = await fetch(url);
+if (!matchPage.ok) throw Error("Match page HTTP " + matchPage.status);
+url = matchPage.url;
+console.log("Browser QA match page: " + url);
 if(payload.match.elapsed!==32 || payload.live?.score?.elapsed!==32 || liveFixture.score?.elapsed!==32 ||
   listing.matches.find(m=>m.providerMatchId==="9876543210")?.elapsed!==32)throw Error("Verified minute missing from a match API");
 const matchIds=new Set(listing.matches.map(m=>m.providerMatchId));
@@ -116,7 +121,7 @@ async function setup(page, language, state) {
   await page.addInitScript(({ language, consent }) => {
     localStorage.setItem("lowblock_language", language);
     localStorage.setItem("lowblock_analytics_consent", consent);
-  }, { language, consent: "granted" });
+  }, { language, consent: "denied" });
   await page.route("**/*",route=>route.request().url().startsWith(origin+"/")?route.continue():route.abort());
   await page.route("**/api/team-logo/**",route=>route.fulfill({status:404}));
   await page.route("**/api/telemetry",route=>route.fulfill({status:204}));
