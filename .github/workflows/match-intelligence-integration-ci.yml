@@ -95,8 +95,8 @@ jobs:
           grep -q 'CI Away' /tmp/match.html
           grep -qi '<h1' /tmp/match.html
           curl -fsS --retry 15 --retry-delay 2 --retry-connrefused --max-time 60 http://127.0.0.1:3100/matches -o /tmp/matches.html
-          INTELLIGENCE_MAX_P95_MS=4000 npm run test:intelligence:load -- "$url" 50 200
-          INTELLIGENCE_MAX_P95_MS=4000 npm run test:intelligence:load -- "$url" 100 500
+          INTELLIGENCE_MAX_P95_MS=4000 npm run test:intelligence:load -- "$url" 50 200 || exit $?
+          INTELLIGENCE_MAX_P95_MS=4000 npm run test:intelligence:load -- "$url" 100 500 || exit $?
       - name: Upload match centre visual QA captures
         if: always()
         uses: actions/upload-artifact@v4
