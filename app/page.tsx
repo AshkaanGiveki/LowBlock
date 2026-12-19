@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 import { FEATURED_COMPETITION_CODES, LEAGUES as ALL_LEAGUES } from "@/lib/football/leagues";
 import { T } from "@/components/LanguageProvider";
 import { HomeHeroSlang } from "@/components/HomeHeroSlang";
@@ -8,6 +9,9 @@ import { getLeague } from "@/lib/football/leagues";
 import { matchPublicPath } from "@/lib/football/publicMatch";
 
 export const dynamic = "force-dynamic";
+export const metadata: Metadata = {
+  alternates: { canonical: "/", languages: { fa: "/fa", en: "/en", "x-default": "/en" } },
+};
 
 const LEAGUES = FEATURED_COMPETITION_CODES.map((code) => ALL_LEAGUES.find((league) => league.code === code)!).filter(Boolean);
 
