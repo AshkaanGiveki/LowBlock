@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: `${name} Football Fixtures and Predictions`,
     description: `Follow ${name} football fixtures, results, competitions, and public score predictions on LowBlock.`,
-    alternates: { canonical: `/teams/${cleanTeamSlug(name)}` },
+    alternates: { canonical: `/teams/${team.slug || cleanTeamSlug(name)}` },
     openGraph: { title: `${name} Football Fixtures and Predictions | LowBlock`, description: `Current fixtures and prediction pages for ${name}.`, type: "website" },
   };
 }
@@ -32,7 +32,7 @@ export default async function TeamPage({ params }: Props) {
   const team = await teamFromParams(params);
   if (!team) notFound();
   const name = team.name || team.sourceName;
-  const slug = cleanTeamSlug(name);
+  const slug = String(team.slug || cleanTeamSlug(name));
   const providerIds = new Set(Object.values(team.providerIds || {}).map(String));
   if (team.providerTeamId) providerIds.add(String(team.providerTeamId));
   let matches: Awaited<ReturnType<typeof getMatches>> = [];
