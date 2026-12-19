@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   if (isPredictionLocked(match))
     return NextResponse.json({ error: "PREDICTION_LOCKED" }, { status: 409 });
   const now = new Date();
-  await db
+  const predictionWrite = await db
     .collection("predictions")
     .updateOne(
       { userId, matchId: parsed.data.matchId },
@@ -51,5 +51,5 @@ export async function POST(req: Request) {
           $set: { updatedAt: now },
         },
       );
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, created: predictionWrite.upsertedCount === 1 });
 }
