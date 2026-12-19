@@ -113,7 +113,10 @@ async function setup(page, language, state) {
       errors.push("Metered portrait request: " + requestUrl);
     }
   });
-  await page.addInitScript(lang=>localStorage.setItem("lowblock_language",lang),language);
+  await page.addInitScript(({ language, consent }) => {
+    localStorage.setItem("lowblock_language", language);
+    localStorage.setItem("lowblock_analytics_consent", consent);
+  }, { language, consent: "granted" });
   await page.route("**/*",route=>route.request().url().startsWith(origin+"/")?route.continue():route.abort());
   await page.route("**/api/team-logo/**",route=>route.fulfill({status:404}));
   await page.route("**/api/telemetry",route=>route.fulfill({status:204}));
