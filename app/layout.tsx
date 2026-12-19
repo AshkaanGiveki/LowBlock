@@ -70,10 +70,6 @@ export const metadata: Metadata = {
     title: "LowBlock | Football Predictions",
     description: "Predict football scores and compete with LowBlock.",
   },
-  alternates: {
-    canonical: "/",
-    languages: { fa: "/fa", en: "/en", "x-default": "/en" },
-  },
 };
 export const viewport: Viewport = { themeColor: "#20b879" };
 export default async function RootLayout({
