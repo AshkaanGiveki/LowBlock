@@ -101,6 +101,7 @@ function fixtureWithContent(home, away, language) {
   const fixture = withFormations(home, away, language);
   return {...fixture, match:{...fixture.match,status:"FINISHED",homeGoals:1,awayGoals:0}, live:{...fixture.live,
     score:{...fixture.live.score,status:"FINISHED",home:1,away:0},
+    quality:{...fixture.live.quality,incidents:{state:"verified",expectedGoals:{home:1,away:0},recordedGoals:{home:1,away:0}}},
     stats:[{groupName:"Match overview",items:[{name:"Ball possession",home:"55%",away:"45%"},{name:"Shots on target",home:4,away:2}]}],
     incidents:[{id:"goal",type:"goal",time:12,isHome:true,playerName:"Fixture Scorer",score:{home:1,away:0}}],
   }};
