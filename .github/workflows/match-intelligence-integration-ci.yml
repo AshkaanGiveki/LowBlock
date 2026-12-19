@@ -88,12 +88,14 @@ jobs:
           test -n "$etag"
           code=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -H "If-None-Match: $etag" "$url")
           test "$code" = 304
-          # Legacy provider-ID URLs may redirect to their public canonical slug.
-          curl -fsSL --max-redirs 5 --retry 15 --retry-delay 2 --retry-connrefused --max-time 60 -w 'Match HTML: %{http_code} %{url_effective}\n' http://127.0.0.1:3100/matches/9876543210 -o /tmp/match.html
+          # Test the actual canonical URL rendered for search crawlers.
+          mkdir -p match-centre-screenshots
+          curl -fsSL --max-redirs 5 --retry 15 --retry-delay 2 --retry-connrefused --max-time 60 -A 'Googlebot' -w 'Match HTML: %{http_code} %{url_effective}\n' "http://127.0.0.1:3100$LOWBLOCK_CI_MATCH_PATH" -o /tmp/match.html
+          cp /tmp/match.html match-centre-screenshots/match-ssr.html
           for marker in 'CI Home' 'CI Away' '<h1'; do
             if ! grep -qiF "$marker" /tmp/match.html; then
               echo "::error::SSR match HTML missing required marker: $marker"
-              head -c 2000 /tmp/match.html
+              tail -c 7000 /tmp/match.html
               exit 1
             fi
           done
