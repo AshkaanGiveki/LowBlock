@@ -1,3 +1,11 @@
+## 2026-12-19 follow-up hardening
+
+- The application is self-hosted; Vercel status is informational. Production release gates are GitHub TypeScript validation, unit/regression tests, Next.js production build, SSR/SEO validation and server smoke checks.
+- Previously failing Super League tests were out of sync with the existing `scoreH2HFixture` contract: two teams lacking coefficients are intentionally ineligible. Only test expectations were changed; no live scoring logic was touched.
+- The homepage now requests a wider cached initial fixture window and publishes the earliest **upcoming scheduled** matches instead of filling the eight homepage slots from yesterday's fixtures. The DOM/layout remains unchanged.
+- Unit coverage for the analytics dataLayer event helper is added. These tests do not verify GTM publishing or GA4 event ingestion.
+- Continue to review data query cost, SEO sitemap eligibility and canonical link behavior during self-hosted staging smoke tests.
+
 # SSR, crawlability and analytics verification (December 19, 2026)
 
 ## Source-code findings
