@@ -27,17 +27,17 @@ function updateGoogleConsent(choice: ConsentChoice) {
 
 export function AnalyticsConsent() {
   const { language } = useLanguage();
-  const [choice, setChoice] = useState<ConsentChoice | null>(() => {
-    if (typeof window === "undefined") return null;
-    const stored = window.localStorage.getItem(CONSENT_KEY) as ConsentChoice | null;
-    return stored === "granted" || stored === "denied" ? stored : null;
-  });
+  const [choice, setChoice] = useState<ConsentChoice | null>(null);
 
   useEffect(() => {
-    if (choice) updateGoogleConsent(choice);
-  }, [choice]);
+    const stored = window.localStorage.getItem(CONSENT_KEY) as ConsentChoice | null;
+    if (stored === "granted" || stored === "denied") {
+      setChoice(stored);
+      updateGoogleConsent(stored);
+    }
+  }, []);
 
-  if (choice) return null;
+  if (process.env.NEXT_PUBLIC_LOWBLOCK_PREVIEW === "true" || choice) return null;
 
   const select = (next: ConsentChoice) => {
     window.localStorage.setItem(CONSENT_KEY, next);
