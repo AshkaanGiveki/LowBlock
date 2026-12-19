@@ -73,7 +73,7 @@ jobs:
       - name: Cached API, page smoke and isolated load validation
         shell: bash
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           npm run start -- --port 3100 > /tmp/lowblock-intelligence-ci.log 2>&1 &
           app_pid=$!
           trap 'kill "$app_pid" 2>/dev/null || true; tail -n 100 /tmp/lowblock-intelligence-ci.log' EXIT
@@ -88,15 +88,19 @@ jobs:
           test -n "$etag"
           code=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -H "If-None-Match: $etag" "$url")
           test "$code" = 304
-          curl -fsS --retry 15 --retry-delay 2 --retry-connrefused --max-time 60 http://127.0.0.1:3100/matches/9876543210 -o /tmp/match.html
-          # Current public match experience renders the fixture in the initial HTML.
-          # The removed legacy "MATCH INTELLIGENCE" heading is not an SSR signal.
-          grep -q 'CI Home' /tmp/match.html
-          grep -q 'CI Away' /tmp/match.html
-          grep -qi '<h1' /tmp/match.html
-          curl -fsS --retry 15 --retry-delay 2 --retry-connrefused --max-time 60 http://127.0.0.1:3100/matches -o /tmp/matches.html
-          INTELLIGENCE_MAX_P95_MS=4000 npm run test:intelligence:load -- "$url" 50 200 || exit $?
-          INTELLIGENCE_MAX_P95_MS=4000 npm run test:intelligence:load -- "$url" 100 500 || exit $?
+          # Legacy provider-ID URLs may redirect to their public canonical slug.
+          curl -fsSL --max-redirs 5 --retry 15 --retry-delay 2 --retry-connrefused --max-time 60 -w 'Match HTML: %{http_code} %{url_effective}\n' http://127.0.0.1:3100/matches/9876543210 -o /tmp/match.html
+          for marker in 'CI Home' 'CI Away' '<h1'; do
+            if ! grep -qiF "$marker" /tmp/match.html; then
+              echo "::error::SSR match HTML missing required marker: $marker"
+              head -c 2000 /tmp/match.html
+              exit 1
+            fi
+          done
+          curl -fsSL --max-redirs 5 --retry 15 --retry-delay 2 --retry-connrefused --max-time 60 -w 'Matches HTML: %{http_code} %{url_effective}\n' http://127.0.0.1:3100/matches -o /tmp/matches.html
+          node scripts/test-match-centre-browser.mjs
+          INTELLIGENCE_MAX_P95_MS=4000 npm run test:intelligence:load -- "$url" 50 200
+          INTELLIGENCE_MAX_P95_MS=4000 npm run test:intelligence:load -- "$url" 100 500
       - name: Upload match centre visual QA captures
         if: always()
         uses: actions/upload-artifact@v4
