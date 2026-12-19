@@ -28,19 +28,26 @@ function updateGoogleConsent(choice: ConsentChoice) {
 export function AnalyticsConsent() {
   const { language } = useLanguage();
   const [choice, setChoice] = useState<ConsentChoice | null>(null);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    const stored = window.localStorage.getItem(CONSENT_KEY) as ConsentChoice | null;
-    if (stored === "granted" || stored === "denied") {
-      setChoice(stored);
-      updateGoogleConsent(stored);
+    try {
+      const stored = window.localStorage.getItem(CONSENT_KEY);
+      if (stored === "granted" || stored === "denied") {
+        setChoice(stored);
+        updateGoogleConsent(stored);
+      }
+    } catch {
+      // Storage is optional; default remains denied.
+    } finally {
+      setReady(true);
     }
   }, []);
 
-  if (process.env.NEXT_PUBLIC_LOWBLOCK_PREVIEW === "true" || choice) return null;
+  if (!ready || choice) return null;
 
   const select = (next: ConsentChoice) => {
-    window.localStorage.setItem(CONSENT_KEY, next);
+    try { window.localStorage.setItem(CONSENT_KEY, next); } catch { return; }
     updateGoogleConsent(next);
     setChoice(next);
   };
