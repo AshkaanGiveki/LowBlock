@@ -51,5 +51,9 @@ export async function POST(req: Request) {
           $set: { updatedAt: now },
         },
       );
-  return NextResponse.json({ ok: true, created: predictionWrite.upsertedCount === 1 });
+  // Only the user’s first-ever stored prediction should count as a first_prediction.
+  const isNewPrediction = predictionWrite.upsertedCount === 1;
+  const isFirstPrediction = isNewPrediction &&
+    (await db.collection("predictions").countDocuments({ userId }, { limit: 2 })) === 1;
+  return NextResponse.json({ ok: true, created: isFirstPrediction });
 }
