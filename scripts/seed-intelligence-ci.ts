@@ -1,6 +1,7 @@
 // Synthetic fixtures only. Refuse every database except the disposable loopback CI database.
 import { MongoClient } from "mongodb";
-import { mkdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, writeFile } from "node:fs/promises";
+import { matchPublicPath } from "../lib/football/publicMatch";
 import path from "node:path";
 import { appDateKey, appLocalDateTimeToUtc, appMatchesPageBounds } from "../lib/football/scheduleWindow";
 const uri = process.env.MONGODB_URI ?? "";
@@ -17,7 +18,7 @@ async function main() {
     const fixtureId = "9876543210";
     const homeTeam = { id: 912345, name: "CI Home", faName: "CI Home", logoUrl: null };
     const awayTeam = { id: 912346, name: "CI Away", faName: "CI Away", logoUrl: null };
-    const match = { provider: "sportsapi", providerMatchId: fixtureId, leagueCode: "GB1", seasonStartYear: now.getUTCFullYear(), matchday: 1, kickoffAt: new Date(now.getTime() - 20 * 60000), status: "LIVE", homeGoals: 1, awayGoals: 0, elapsed: 32, providerMinute: 32, homeTeam, awayTeam, rawApiResponse: { syntheticCI: true }, createdAt: now, updatedAt: now };
+    const match = { provider: "sportsapi", providerMatchId: fixtureId, publicMatchId: 10001, leagueCode: "GB1", seasonStartYear: now.getUTCFullYear(), matchday: 1, kickoffAt: new Date(now.getTime() - 20 * 60000), status: "LIVE", homeGoals: 1, awayGoals: 0, elapsed: 32, providerMinute: 32, homeTeam, awayTeam, rawApiResponse: { syntheticCI: true }, createdAt: now, updatedAt: now };
     await db.collection("matches").createIndex({ provider: 1, providerMatchId: 1 }, { unique: true });
     await db.collection("matches").createIndex({ provider: 1, kickoffAt: 1 });
     await db.collection("matches").updateOne({ provider: "sportsapi", providerMatchId: fixtureId }, { $set: match }, { upsert: true });
@@ -32,7 +33,7 @@ async function main() {
       ["9876543214",bounds.end,"SCHEDULED"],
       ["9876543215",new Date(today.getTime()+60_000),"FINISHED"],
     ] as const){
-      await db.collection("matches").updateOne({provider:"sportsapi",providerMatchId:id},{$set:{...match,providerMatchId:id,kickoffAt:kickoff,status,homeGoals:status==="FINISHED"?2:null,awayGoals:status==="FINISHED"?1:null}},{upsert:true});
+      await db.collection("matches").updateOne({provider:"sportsapi",providerMatchId:id},{$set:{...match,providerMatchId:id,publicMatchId:10001 + Number(id) - Number(fixtureId),kickoffAt:kickoff,status,homeGoals:status==="FINISHED"?2:null,awayGoals:status==="FINISHED"?1:null}},{upsert:true});
     }
     const archived=await db.collection("matchDetails").findOne({matchId:fixtureId,provider:"sportsapi"});
     if(!archived)throw Error("Missing isolated detail seed");
@@ -44,7 +45,8 @@ async function main() {
     const portrait=Buffer.from("UklGRkQAAABXRUJQVlA4IDgAAADwAgCdASogACAAPm00lkekIyIhKAgAgA2JZQAAPjFjAAD+7c7f73LRJH//8gx/oa/wV3k8FCwAAA==","base64");
     await writeFile(path.join(dir,"1.webp"),portrait);
     await writeFile(path.join(dir,"2.webp"),portrait);
-    console.log("Seeded isolated synthetic match, date boundaries and local portraits");
+    if (process.env.GITHUB_ENV) await appendFile(process.env.GITHUB_ENV, `LOWBLOCK_CI_MATCH_PATH=${matchPublicPath(match)}\n`);
+    console.log("Seeded isolated synthetic match, date boundaries and local portraits", matchPublicPath(match));
   } finally { await client.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
