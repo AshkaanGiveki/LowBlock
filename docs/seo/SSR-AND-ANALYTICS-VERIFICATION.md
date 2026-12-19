@@ -39,6 +39,17 @@ For each target `/`, `/en`, `/fa`, `/matches`, `/football-predictions/tomorrow`,
 6. Check that any indexing-exclusion decisions are intentional and avoid thin/empty match pages.
 7. Check stream/redirect/Googlebot behavior through CDN and server access logs.
 
+## Verified connected GA4 property (December 19, 2026)
+
+- OpenSEO now has an authenticated GA4 connection, reading Google Analytics property `properties/570963103` (property label: **Personal Business**, account: Ashkan Giveki).
+- Its web data stream is **LowBlock**, measurement ID **G-2E4XSBRL1K**, stream URL `https://www.lowblock.ir`. Verify whether `www` redirects to canonical `https://lowblock.ir`; the stream URL field itself does not imply hits are dropped for the apex domain.
+- Enhanced measurement is enabled for the stream.
+- GA4 currently lists key events `purchase`, `close_convert_lead`, and `qualify_lead`. **None** of `sign_up`, `first_prediction`, or `prediction_submitted` has been configured as a GA4 key event.
+- Read access through OpenSEO does **not** include GA4 Admin mutations. OpenSEO cannot create the missing key events or publish GTM event tags with the tools currently available.
+- Current GA4 key event report returned zero rows for the historical range; the new stream was created today, so validate with realtime after application deployment.
+- Install a GA4 Google tag targeting `G-2E4XSBRL1K` in GTM container `GTM-TKXCWZSL`, using only one GA4 destination. Configure the `prediction_submitted` and `first_prediction` custom-event triggers, then publish and test. The code currently only pushes events to the data layer; it does not send to GA4 by itself.
+- `sign_up` web event instrumentation remains incomplete.
+
 ## GA4/GTM event contract
 
 Site-wide GTM container: `GTM-TKXCWZSL` (branch only; not deployed).
