@@ -2,7 +2,7 @@ import { getMatches } from "@/lib/football/data";
 import { getDb } from "@/lib/db/mongo";
 import { getFootballProvider } from "@/lib/football/providerRegistry";
 import { WOMENS_FIXTURE_MONGO_EXCLUSIONS, isSupportedMensFootballFixture } from "@/lib/football/fixtureEligibility";
-import { LEAGUES } from "@/lib/football/leagues";
+import { LEAGUES, isEligibleInternationalFixture } from "@/lib/football/leagues";
 import { cleanTeamSlug } from "@/lib/football/teams";
 import { matchPublicPath } from "@/lib/football/publicMatch";
 import { matchSeoEligibility } from "./eligibility";
@@ -97,6 +97,7 @@ export async function entriesForSitemap(name: string): Promise<SitemapEntry[]> {
     const unique = new Map<string, SitemapEntry>();
     for (const match of [...matches, ...upcoming]) {
       if (!isSupportedMensFootballFixture(match) || matchSeoEligibility(match) !== "SEO_INDEXABLE") continue;
+      if (match.featuredNationalFixture !== true && !isEligibleInternationalFixture(match.leagueCode, match.homeTeam.name, match.awayTeam.name)) continue;
       const url = `${SITE_URL}${matchPublicPath(match)}`;
       unique.set(url, { url, lastModified: match.updatedAt ?? match.kickoffAt });
     }
