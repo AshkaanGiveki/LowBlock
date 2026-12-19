@@ -27,15 +27,15 @@ function updateGoogleConsent(choice: ConsentChoice) {
 
 export function AnalyticsConsent() {
   const { language } = useLanguage();
-  const [choice, setChoice] = useState<ConsentChoice | null>(null);
+  const [choice, setChoice] = useState<ConsentChoice | null>(() => {
+    if (typeof window === "undefined") return null;
+    const stored = window.localStorage.getItem(CONSENT_KEY) as ConsentChoice | null;
+    return stored === "granted" || stored === "denied" ? stored : null;
+  });
 
   useEffect(() => {
-    const stored = window.localStorage.getItem(CONSENT_KEY) as ConsentChoice | null;
-    if (stored === "granted" || stored === "denied") {
-      setChoice(stored);
-      updateGoogleConsent(stored);
-    }
-  }, []);
+    if (choice) updateGoogleConsent(choice);
+  }, [choice]);
 
   if (choice) return null;
 
