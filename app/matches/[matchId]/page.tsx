@@ -26,12 +26,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const match = await matchFromParams(params);
   if (!match) return { title: "Match not found", robots: { index: false, follow: false } };
   const league = getLeague(match.leagueCode);
-  const title = `${match.homeTeam.name} vs ${match.awayTeam.name} Predictions`;
+  const finished = ["FINISHED", "FT"].includes(String(match.status).toUpperCase());
+  const title = `${match.homeTeam.name} vs ${match.awayTeam.name} ${finished ? "Result & Prediction Review" : "Score Prediction"}`;
+  const kickoffDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Tehran" }).format(new Date(match.kickoffAt));
+  const description = finished
+    ? `See the ${match.homeTeam.name} vs ${match.awayTeam.name} final score and review predictions on LowBlock.`
+    : `Predict ${match.homeTeam.name} vs ${match.awayTeam.name} before kick-off on ${kickoffDate}${league ? ` in ${league.enName}` : ""}. Make your score prediction on LowBlock.`;
   return {
     title,
-    description: `Predict ${match.homeTeam.name} vs ${match.awayTeam.name}${league ? ` in the ${league.enName}` : ""} on LowBlock.`,
+    description,
     alternates: { canonical: match.publicMatchId ? matchPublicPath(match) : `/matches/${encodeURIComponent(match.providerMatchId)}` },
-    openGraph: { title, description: `Make your football prediction for ${title} on LowBlock.`, type: "website" },
+    openGraph: { title, description, url: `https://lowblock.ir${match.publicMatchId ? matchPublicPath(match) : `/matches/${encodeURIComponent(match.providerMatchId)}`}`, type: "website" },
   };
 }
 
@@ -64,6 +69,25 @@ export default async function MatchPage({ params }: Props) {
   const home = teamName("en", match.homeTeam.id, match.homeTeam.name, undefined, match.homeTeam.faName);
   const away = teamName("en", match.awayTeam.id, match.awayTeam.name, undefined, match.awayTeam.faName);
   const isFinished = ["FINISHED", "FT"].includes(String(match.status).toUpperCase());
+  // Only describe a venue when it exists in verified provider match data.
+  // A fabricated stadium/address would make Event structured data misleading.
+  const raw = match.rawApiResponse && typeof match.rawApiResponse === "object"
+    ? match.rawApiResponse as Record<string, unknown>
+    : null;
+  const rawFixture = raw?.fixture && typeof raw.fixture === "object"
+    ? raw.fixture as Record<string, unknown>
+    : null;
+  const sourceVenue = rawFixture?.venue ?? raw?.venue;
+  const venue = sourceVenue && typeof sourceVenue === "object"
+    ? sourceVenue as Record<string, unknown>
+    : null;
+  const venueName = typeof venue?.name === "string" ? venue.name.trim() : "";
+  const venueCity = typeof venue?.city === "string" ? venue.city.trim() : "";
+  const eventLocation = venueName && venueCity ? {
+    "@type": "Place",
+    name: venueName,
+    address: { "@type": "PostalAddress", addressLocality: venueCity },
+  } : null;
   const eventJsonLd = {
     "@context": "https://schema.org",
     "@type": "SportsEvent",
@@ -74,7 +98,10 @@ export default async function MatchPage({ params }: Props) {
     startDate: new Date(match.kickoffAt).toISOString(),
     eventStatus: isFinished ? "https://schema.org/EventCompleted" : "https://schema.org/EventScheduled",
     competitor: [{ "@type": "SportsTeam", name: home }, { "@type": "SportsTeam", name: away }],
-    url: `https://lowblock.ir/matches/${encodeURIComponent(match.providerMatchId)}`,
+    homeTeam: { "@type": "SportsTeam", name: home },
+    awayTeam: { "@type": "SportsTeam", name: away },
+    ...(eventLocation ? { location: eventLocation } : {}),
+    url: `https://lowblock.ir${matchPublicPath(match)}`,
   };
 
   const breadcrumbJsonLd = {
@@ -84,7 +111,7 @@ export default async function MatchPage({ params }: Props) {
       { "@type": "ListItem", position: 1, name: "Home", item: "https://lowblock.ir/" },
       { "@type": "ListItem", position: 2, name: "Football predictions", item: "https://lowblock.ir/matches" },
       ...(league ? [{ "@type": "ListItem", position: 3, name: league.enName, item: `https://lowblock.ir/leagues/${league.code}` }] : []),
-      { "@type": "ListItem", position: league ? 4 : 3, name: `${home} vs ${away}`, item: `https://lowblock.ir/matches/${encodeURIComponent(match.providerMatchId)}` },
+      { "@type": "ListItem", position: league ? 4 : 3, name: `${home} vs ${away}`, item: `https://lowblock.ir${matchPublicPath(match)}` },
     ],
   };
 

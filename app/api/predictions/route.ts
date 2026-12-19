@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   if (isPredictionLocked(match))
     return NextResponse.json({ error: "PREDICTION_LOCKED" }, { status: 409 });
   const now = new Date();
-  await db
+  const predictionWrite = await db
     .collection("predictions")
     .updateOne(
       { userId, matchId: parsed.data.matchId },
@@ -51,5 +51,9 @@ export async function POST(req: Request) {
           $set: { updatedAt: now },
         },
       );
-  return NextResponse.json({ ok: true });
+  // Only the user’s first-ever stored prediction should count as a first_prediction.
+  const isNewPrediction = predictionWrite.upsertedCount === 1;
+  const isFirstPrediction = isNewPrediction &&
+    (await db.collection("predictions").countDocuments({ userId }, { limit: 2 })) === 1;
+  return NextResponse.json({ ok: true, created: isFirstPrediction });
 }

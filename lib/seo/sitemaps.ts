@@ -2,7 +2,7 @@ import { getMatches } from "@/lib/football/data";
 import { getDb } from "@/lib/db/mongo";
 import { getFootballProvider } from "@/lib/football/providerRegistry";
 import { WOMENS_FIXTURE_MONGO_EXCLUSIONS, isSupportedMensFootballFixture } from "@/lib/football/fixtureEligibility";
-import { LEAGUES } from "@/lib/football/leagues";
+import { LEAGUES, isEligibleInternationalFixture } from "@/lib/football/leagues";
 import { cleanTeamSlug } from "@/lib/football/teams";
 import { matchPublicPath } from "@/lib/football/publicMatch";
 import { matchSeoEligibility } from "./eligibility";
@@ -75,7 +75,33 @@ export async function entriesForSitemap(name: string): Promise<SitemapEntry[]> {
   if (name === "matches") {
     let matches: Awaited<ReturnType<typeof getMatches>> = [];
     try { matches = await getMatches({ limit: 500 }); } catch { matches = []; }
-    const entries = matches.filter((match) => matchSeoEligibility(match) === "SEO_INDEXABLE").map((match) => ({ url: `${SITE_URL}${matchPublicPath(match)}`, lastModified: match.updatedAt ?? match.kickoffAt }));
+    // The normal match feed starts yesterday and is capped at 500 earliest fixtures.
+    // Fetch future fixtures separately so large schedules cannot crowd tomorrow's
+    // and next week's prediction pages out of Google's discovery sitemap.
+    let upcoming: any[] = [];
+    try {
+      const db = await getDb();
+      const now = new Date();
+      const horizon = new Date(now.getTime() + 14 * 864e5);
+      upcoming = await db.collection<any>("matches").find({
+        provider: getFootballProvider().name,
+        duplicateOf: { $exists: false },
+        rawApiResponse: { $exists: true },
+        status: "SCHEDULED",
+        kickoffAt: { $gte: now, $lte: horizon },
+        $nor: [{ leagueCode: "TR_SC", "rawApiResponse.league.id": 207 }, ...WOMENS_FIXTURE_MONGO_EXCLUSIONS],
+      }).sort({ kickoffAt: 1 }).limit(3000).toArray();
+    } catch {
+      // Keep the normal sitemap available if the expanded future query fails.
+    }
+    const unique = new Map<string, SitemapEntry>();
+    for (const match of [...matches, ...upcoming]) {
+      if (!isSupportedMensFootballFixture(match) || matchSeoEligibility(match) !== "SEO_INDEXABLE") continue;
+      if (match.featuredNationalFixture !== true && !isEligibleInternationalFixture(match.leagueCode, match.homeTeam.name, match.awayTeam.name)) continue;
+      const url = `${SITE_URL}${matchPublicPath(match)}`;
+      unique.set(url, { url, lastModified: match.updatedAt ?? match.kickoffAt });
+    }
+    const entries = [...unique.values()];
     if (entries.length) lastGood.set(name, entries);
     return entries.length ? entries : (lastGood.get(name) ?? []);
   }

@@ -2,7 +2,7 @@
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 const origin = process.env.LOWBLOCK_TEST_ORIGIN ?? "http://127.0.0.1:3100";
-const url = origin + "/matches/9876543210";
+let url = origin + (process.env.LOWBLOCK_CI_MATCH_PATH ?? "/matches/9876543210");
 const payload = await fetch(origin + "/api/matches/9876543210/intelligence").then(r => r.json());
 if (payload.match?.providerMatchId !== "9876543210") throw new Error("Expected synthetic fixture");
 const playerNames = ["K. Wallace", "T. Evans", "J. Mendez", "C. Grant", "N. Okafor", "R. Silva", "A. Reid", "L. Park", "D. Cole", "E. Brooks", "M. Torres"];
@@ -13,8 +13,13 @@ const empty={...payload,live:null,historical:null,availability:{}};
 const tabs=["predictions","stats","timeline","lineups","replay","h2h","form","standings"];
 const listing=await fetch(origin+"/api/matches?limit=50").then(r=>r.json());
 const liveFixture=await fetch(origin+"/api/matches/9876543210/live").then(r=>r.json());
-if(payload.match.elapsed!==32 || payload.live?.score?.elapsed!==32 || liveFixture.score?.elapsed!==32 ||
-  listing.matches.find(m=>m.providerMatchId==="9876543210")?.elapsed!==32)throw Error("Verified minute missing from a match API");
+// The fixture listing can allocate stable public IDs; follow the canonical redirect.
+const matchPage = await fetch(url);
+if (!matchPage.ok) throw Error("Match page HTTP " + matchPage.status);
+url = matchPage.url;
+console.log("Browser QA match page: " + url);
+const minuteByEndpoint = { intelligenceMatch: payload.match.elapsed, intelligenceScore: payload.live?.score?.elapsed, live: liveFixture.score?.elapsed, listing: listing.matches.find(m=>m.providerMatchId==="9876543210")?.elapsed };
+if (Object.values(minuteByEndpoint).some(minute => minute !== 32)) throw Error("Verified minute missing from a match API: " + JSON.stringify(minuteByEndpoint));
 const matchIds=new Set(listing.matches.map(m=>m.providerMatchId));
 for(const id of ["9876543211","9876543213","9876543215"])if(!matchIds.has(id))throw Error("Missing date-window fixture: "+id);
 for(const id of ["9876543212","9876543214"])if(matchIds.has(id))throw Error("Out-of-window fixture: "+id);
@@ -96,6 +101,7 @@ function fixtureWithContent(home, away, language) {
   const fixture = withFormations(home, away, language);
   return {...fixture, match:{...fixture.match,status:"FINISHED",homeGoals:1,awayGoals:0}, live:{...fixture.live,
     score:{...fixture.live.score,status:"FINISHED",home:1,away:0},
+    quality:{...fixture.live.quality,incidents:{state:"verified",expectedGoals:{home:1,away:0},recordedGoals:{home:1,away:0}}},
     stats:[{groupName:"Match overview",items:[{name:"Ball possession",home:"55%",away:"45%"},{name:"Shots on target",home:4,away:2}]}],
     incidents:[{id:"goal",type:"goal",time:12,isHome:true,playerName:"Fixture Scorer",score:{home:1,away:0}}],
   }};
@@ -113,7 +119,10 @@ async function setup(page, language, state) {
       errors.push("Metered portrait request: " + requestUrl);
     }
   });
-  await page.addInitScript(lang=>localStorage.setItem("lowblock_language",lang),language);
+  await page.addInitScript(({ language, consent }) => {
+    localStorage.setItem("lowblock_language", language);
+    localStorage.setItem("lowblock_analytics_consent", consent);
+  }, { language, consent: "denied" });
   await page.route("**/*",route=>route.request().url().startsWith(origin+"/")?route.continue():route.abort());
   await page.route("**/api/team-logo/**",route=>route.fulfill({status:404}));
   await page.route("**/api/telemetry",route=>route.fulfill({status:204}));
@@ -174,9 +183,13 @@ async function checkHomeAndAway(panel, language, home, away) {
   } else if (await pitch.getByRole("listitem").last().locator('[class*="_initial"]').count() === 0) {
     throw Error("Missing portrait has no deliberate fallback");
   }
-  const missing=language==="fa" ? pitch.getByRole("listitem").nth(7) : pitch.getByRole("listitem").filter({hasText:"J. Mendez"});
+  const missing=language==="fa" ? pitch.getByRole("listitem").nth(7) : pitch.locator('li[title="J. Mendez"]');
   await missing.scrollIntoViewIfNeeded();
-  await missing.locator("img").waitFor({state:"detached"});
+  // Missing provider images now deliberately render the local placeholder.
+  const placeholder = missing.locator('img[src="/images/player-placeholder.svg"]');
+  await placeholder.waitFor({state:"visible"});
+  await placeholder.evaluate(img => img.decode());
+  if (!await placeholder.evaluate(img => img.naturalWidth > 0)) throw Error("Missing portrait fallback failed to render");
   if(await missing.locator("bdi").last().evaluate(el=>getComputedStyle(el).whiteSpace!=="nowrap"))throw Error("Player name is allowed to wrap");
   const faceClear=await pitch.getByRole("listitem").last().evaluate(card=>{
     const portrait=card;
@@ -192,9 +205,16 @@ async function checkHomeAndAway(panel, language, home, away) {
   if(Math.abs(homeDimensions.width-awayDimensions.width)>1 || Math.abs(homeDimensions.height-awayDimensions.height)>1)throw Error("Team selection resized the pitch");
 }
 
+const failures = [];
+async function recordFailure(page, label, error) {
+  failures.push(label + ": " + (error?.stack || String(error)));
+  console.error("Browser QA failure: " + failures.at(-1));
+  await page.screenshot({path:"match-centre-screenshots/failure-" + label + ".png",fullPage:true}).catch(()=>{});
+}
 try {
   for(const width of process.env.LOWBLOCK_TEST_MODAL_ONLY ? [] : widths) for(const language of ["en","fa"]) {
     const page=await browser.newPage({viewport:{width,height:900},reducedMotion:"reduce"});
+    try {
     let state=fixtureWithContent("4-3-3","4-4-2",language);
     const errors=await setup(page,language,()=>state);
     const centre=await openCentre(page,language);
@@ -231,12 +251,13 @@ try {
       }
     }
     if(errors.length) throw Error(errors.join("\n"));
-    await page.close();
     console.log("Verified one match centre and eight tabs at "+width+"px "+language);
+    } catch(error) { await recordFailure(page, width + "-" + language, error); } finally { await page.close(); }
   }
 
   if(widths.includes(390) && !process.env.LOWBLOCK_TEST_MODAL_ONLY) {
     const page=await browser.newPage({viewport:{width:390,height:900},reducedMotion:"reduce"});
+    try {
     let state=fixtureWithContent("4-3-3","4-4-2","en");
     const errors=await setup(page,"en",()=>state);
     state={...state,match:{...state.match,status:"SCHEDULED",kickoffAt:new Date(Date.now()+3600_000).toISOString()},live:null};
@@ -259,11 +280,12 @@ try {
     await editorCentre.getByRole("button",{name:"Saved",exact:true}).waitFor();
     if(!saved || page.url()!==url)throw Error("Inline prediction was not saved in place");
     if(errors.length) throw Error(errors.join("\n"));
-    await page.close();
+    } catch(error) { await recordFailure(page, "inline-prediction", error); } finally { await page.close(); }
   }
 
   for(const [width,language] of [[320,"fa"],[1024,"en"]]) if(widths.includes(width)) {
     const page=await browser.newPage({viewport:{width,height:640},reducedMotion:"reduce"});
+    try {
     let score={...payload.live.score,status:"LIVE",elapsed:32};
     const populatedState=withFormations("4-3-3","4-1-2-2-1",language);
     const errors=await setup(page,language,()=>({...populatedState,live:{...populatedState.live,score}}));
@@ -301,7 +323,8 @@ try {
     await dialog.locator("[data-match-close]").click();
     await dialog.waitFor({state:"detached"});
     if(errors.length) throw Error(errors.join("\n"));
-    await page.close();
     console.log("Verified fixed modal height, internal scrolling, and optional live minute at "+width+"px "+language);
+    } catch(error) { await recordFailure(page, "modal-" + width + "-" + language, error); } finally { await page.close(); }
   }
 } finally {await browser.close();}
+if (failures.length) throw Error(failures.length + " browser QA failures:\n" + failures.join("\n\n"));

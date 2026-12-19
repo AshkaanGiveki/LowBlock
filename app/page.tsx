@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 import { FEATURED_COMPETITION_CODES, LEAGUES as ALL_LEAGUES } from "@/lib/football/leagues";
 import { T } from "@/components/LanguageProvider";
 import { HomeHeroSlang } from "@/components/HomeHeroSlang";
@@ -8,13 +9,22 @@ import { getLeague } from "@/lib/football/leagues";
 import { matchPublicPath } from "@/lib/football/publicMatch";
 
 export const dynamic = "force-dynamic";
+export const metadata: Metadata = {
+  alternates: { canonical: "/", languages: { fa: "/fa", en: "/en", "x-default": "/en" } },
+};
 
 const LEAGUES = FEATURED_COMPETITION_CODES.map((code) => ALL_LEAGUES.find((league) => league.code === code)!).filter(Boolean);
 
 export default async function Home() {
   let matches: Awaited<ReturnType<typeof getMatches>> = [];
-  try { matches = await getMatches({ limit: 8 }); } catch { matches = []; }
-  const visibleMatches = matches.filter((match) => match.status !== "VOID" && match.status !== "CANCELLED").slice(0, 8);
+  // The shared feed starts yesterday: fetch enough rows to ensure older games
+  // do not consume every slot in the homepage's upcoming-fixture section.
+  try { matches = await getMatches({ limit: 100 }); } catch { matches = []; }
+  const now = Date.now();
+  const upcoming = matches
+    .filter((match) => String(match.status).toUpperCase() === "SCHEDULED" && new Date(match.kickoffAt).getTime() > now)
+    .sort((a, b) => new Date(a.kickoffAt).getTime() - new Date(b.kickoffAt).getTime());
+  const visibleMatches = upcoming.slice(0, 8);
   const itemList = visibleMatches.map((match, index) => ({ "@type": "ListItem", position: index + 1, url: `https://lowblock.ir${matchPublicPath(match)}`, name: `${match.homeTeam.name} vs ${match.awayTeam.name}` }));
   return <main className="min-h-screen pb-24 pt-20"><div className="mx-auto max-w-7xl px-4 md:px-8">
     <section className="home-hero relative mt-5 overflow-hidden rounded-[2rem] border border-white/[.08] p-6 md:p-10"><div className="absolute -right-20 -top-24 h-72 w-72 rounded-full bg-brand/10 blur-3xl" /><div className="relative"><p className="text-xs font-black tracking-[.2em] text-brand"><T fa="سلام لووبلاک" en="Welcome to LowBlock" /></p><h1 className="mt-3 max-w-2xl text-4xl font-black leading-tight md:text-6xl"><HomeHeroSlang /></h1><p className="mt-4 max-w-xl text-sm leading-7 text-white/60"><T fa="هر پیش‌بینی شما به لووبلاک و رقابت‌های شما کمک می‌کند." en="Every prediction contributes to LowBlock, leagues and your Club." /></p><div className="mt-7 flex flex-wrap gap-3"><Link href="/matches" className="rounded-xl bg-brand px-5 py-3 text-sm font-black">Predict matches</Link><Link href="/lowblock" className="rounded-xl border border-white/10 bg-white/[.04] px-5 py-3 text-sm font-black">Global standings</Link></div></div></section>

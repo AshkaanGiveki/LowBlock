@@ -1,7 +1,7 @@
 "use client";
 import { incidentPlayerRole } from "@/lib/football/sportsapi/incidents";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import clsx from "clsx";
 import { TeamCrest } from "./TeamCrest";
 import { PlayerPortrait } from "./PlayerPortrait";
@@ -272,31 +272,47 @@ function incidentMatchesPlayer(incident: any, player: Player) {
 
 function AdaptivePlayerName({ name }: { name: string }) {
   const ref = useRef<HTMLElement>(null);
-  const [fontSize, setFontSize] = useState<number | null>(null);
-  const [displayName, setDisplayName] = useState(name);
+  const [fitted, setFitted] = useState<{ text: string; size: number } | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    let active = true;
     const fit = () => {
-      const available = element.clientWidth;
-      if (!available) return;
-      const natural = element.scrollWidth;
-      const currentSize = fontSize ?? 10.5;
-      if (natural > available + 1 && currentSize > 7) {
-        setFontSize(value => Math.max(7, (value ?? 10.5) - .5));
-      } else if (natural > available + 1 && currentSize <= 7 && displayName === name) {
+      if (!active || !element.clientWidth) return;
+      const css = getComputedStyle(element);
+      const available = element.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - 1;
+      const max = Math.max(7, Math.min(10.5, element.closest('[data-rows]')!.clientWidth * .028));
+      const fits = (text: string, size: number) => {
+        context.font = `${css.fontWeight} ${size}px ${css.fontFamily}`;
+        return context.measureText(text).width <= available;
+      };
+      let size = max;
+      while (size > 7 && !fits(name, size)) size = Math.max(7, size - .5);
+      let text = name;
+      if (!fits(text, size)) {
         const words = name.trim().split(/\s+/);
-        setDisplayName(words.length > 1 ? `${words[0]} ${words.at(-1)}` : name.slice(0, 10));
+        const candidates = [compactPlayerName(name), words.at(-1) || name];
+        text = candidates.find(candidate => fits(candidate, size)) ?? (words.at(-1) || name);
+        if (!fits(text, size)) {
+          const letters = Array.from(text);
+          while (letters.length && !fits(letters.join("") + "…", size)) letters.pop();
+          text = letters.join("") + "…";
+        }
       }
+      setFitted(previous => previous?.text === text && previous.size === size ? previous : { text, size });
     };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(element);
-    return () => observer.disconnect();
-  }, [displayName, fontSize, name]);
+    void document.fonts.ready.then(fit);
+    return () => { active = false; observer.disconnect(); };
+  }, [name]);
 
-  return <bdi ref={ref} className={styles.playerName} style={fontSize === null ? undefined : { "--player-name-size": `${fontSize}px` } as CSSProperties} title={name} aria-label={name}>{displayName}</bdi>;
+  return <bdi ref={ref} className={styles.playerName} style={fitted ? { "--player-name-size": `${fitted.size}px` } as CSSProperties : undefined} title={name} aria-label={name}>{fitted?.text ?? name}</bdi>;
 }
 
 function PitchPlayer({ player, incidents, goalkeeper, language }: { player: Player; incidents: any[]; goalkeeper: boolean; language: Language }) {

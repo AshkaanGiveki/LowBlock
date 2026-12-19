@@ -48,8 +48,8 @@ describe("evidence-based H2H strength", () => {
     expect(scoreH2HFixture(make("strongA","strongB"),map))
       .toBeGreaterThan(scoreH2HFixture(make("elite","unknown"),map)!);
   });
-  it("assigns nonzero strength even without any curated ratings", () => {
+  it("excludes fixtures when neither side has a calibrated rating", () => {
     const m={leagueCode:"IT1",homeTeam:{centralTeamId:"new1"},awayTeam:{centralTeamId:"new2"}};
-    expect(scoreH2HFixture(m,new Map())).toBeGreaterThan(0);
+    expect(scoreH2HFixture(m,new Map())).toBeNull();
   });
 });

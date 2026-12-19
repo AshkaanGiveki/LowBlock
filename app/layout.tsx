@@ -17,11 +17,11 @@ import { headers } from "next/headers";
 export const metadata: Metadata = {
   metadataBase: new URL("https://lowblock.ir"),
   title: {
-    default: "LowBlock | Football Predictions",
+    default: "LowBlock | Predict Football Scores & Compete with Fans",
     template: "%s | LowBlock",
   },
   description:
-    "Predict football scores, follow upcoming fixtures, and climb the LowBlock leaderboard. پیش‌بینی نتایج فوتبال، ثبت امتیاز و رقابت در جدول لوبلاک.",
+    "LowBlock is a football score prediction game. Predict upcoming matches before kick-off, earn points and compete with football fans. لووبلاک؛ بازی پیش‌بینی نتایج فوتبال و رقابت با هواداران.",
   keywords: [
     "football predictions",
     "soccer predictions",
@@ -70,10 +70,6 @@ export const metadata: Metadata = {
     title: "LowBlock | Football Predictions",
     description: "Predict football scores and compete with LowBlock.",
   },
-  alternates: {
-    canonical: "/",
-    languages: { fa: "/fa", en: "/en", "x-default": "/en" },
-  },
 };
 export const viewport: Viewport = { themeColor: "#20b879" };
 export default async function RootLayout({
@@ -115,6 +111,12 @@ export default async function RootLayout({
   return (
     <html lang={locale} dir={locale === "fa" ? "rtl" : "ltr"}>
       <head>
+        {/* Default analytics consent is denied until the visitor chooses Allow analytics. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: "window.dataLayer=window.dataLayer||[];window.gtag=function(){window.dataLayer.push(arguments)};window.gtag('consent','default',{analytics_storage:'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',wait_for_update:500});",
+          }}
+        />
         <meta name="agent:instructions" content={SEARCH_INSTRUCTIONS} />
         <meta name="agent:endpoint" content={SEARCH_ENDPOINT} />
         <meta name="agent:method" content="GET" />
@@ -141,7 +143,7 @@ export default async function RootLayout({
           src="https://telegram.org/js/telegram-web-app.js"
           strategy="afterInteractive"
         />
-        <Providers>
+        <Providers initialLanguage={locale}>
           <WebMcpTools />
           <DesktopNavigation h2hEnabled={h2hEnabled} />
           <Nav h2hEnabled={h2hEnabled} />
