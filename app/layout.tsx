@@ -156,7 +156,7 @@ export default async function RootLayout({
           src="https://telegram.org/js/telegram-web-app.js"
           strategy="afterInteractive"
         />
-        <Providers>
+        <Providers initialLanguage={locale}>
           <WebMcpTools />
           <DesktopNavigation h2hEnabled={h2hEnabled} />
           <Nav h2hEnabled={h2hEnabled} />
