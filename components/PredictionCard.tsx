@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
+import { trackAnalyticsEvent } from "@/lib/analytics/events";
 import { AnimatePresence, motion } from "motion/react";
 import {
   BarChart3,
@@ -260,6 +261,20 @@ export function PredictionCard({
         throw new Error(getPredictionError(data.error, t));
       }
       const wasUpdate = savedPrediction !== null;
+      trackAnalyticsEvent("prediction_submitted", {
+        match_id: String(match.publicMatchId ?? match.providerMatchId),
+        competition: match.leagueCode,
+        language,
+        prediction_mode: "registered",
+      });
+      if (data.created === true) {
+        trackAnalyticsEvent("first_prediction", {
+          match_id: String(match.publicMatchId ?? match.providerMatchId),
+          competition: match.leagueCode,
+          language,
+          prediction_mode: "registered",
+        });
+      }
       showToast(
         wasUpdate
           ? t("پیش‌بینی به‌روزرسانی شد.", "Prediction updated.")
