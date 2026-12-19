@@ -7,8 +7,8 @@ const LanguageContext = createContext<{
   setLanguage: (value: Language) => void;
   t: (fa: string, en: string) => string;
 }>({ language: "fa", setLanguage: () => {}, t: (fa) => fa });
-export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const [language, setLanguageState] = useState<Language>("fa");
+export function LanguageProvider({ children, initialLanguage = "fa" }: { children: React.ReactNode; initialLanguage?: Language }) {
+  const [language, setLanguageState] = useState<Language>(initialLanguage);
   useEffect(() => {
     const local = localStorage.getItem("lowblock_language");
     if (local === "en") setLanguageState("en");
