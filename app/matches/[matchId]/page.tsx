@@ -26,12 +26,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const match = await matchFromParams(params);
   if (!match) return { title: "Match not found", robots: { index: false, follow: false } };
   const league = getLeague(match.leagueCode);
-  const title = `${match.homeTeam.name} vs ${match.awayTeam.name} Predictions`;
+  const finished = ["FINISHED", "FT"].includes(String(match.status).toUpperCase());
+  const title = `${match.homeTeam.name} vs ${match.awayTeam.name} ${finished ? "Result & Prediction Review" : "Score Prediction"}`;
+  const kickoffDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Tehran" }).format(new Date(match.kickoffAt));
+  const description = finished
+    ? `See the ${match.homeTeam.name} vs ${match.awayTeam.name} final score and review predictions on LowBlock.`
+    : `Predict ${match.homeTeam.name} vs ${match.awayTeam.name} before kick-off on ${kickoffDate}${league ? ` in ${league.enName}` : ""}. Make your score prediction on LowBlock.`;
   return {
     title,
-    description: `Predict ${match.homeTeam.name} vs ${match.awayTeam.name}${league ? ` in the ${league.enName}` : ""} on LowBlock.`,
+    description,
     alternates: { canonical: match.publicMatchId ? matchPublicPath(match) : `/matches/${encodeURIComponent(match.providerMatchId)}` },
-    openGraph: { title, description: `Make your football prediction for ${title} on LowBlock.`, type: "website" },
+    openGraph: { title, description, url: `https://lowblock.ir${match.publicMatchId ? matchPublicPath(match) : `/matches/${encodeURIComponent(match.providerMatchId)}`}`, type: "website" },
   };
 }
 
@@ -74,7 +79,7 @@ export default async function MatchPage({ params }: Props) {
     startDate: new Date(match.kickoffAt).toISOString(),
     eventStatus: isFinished ? "https://schema.org/EventCompleted" : "https://schema.org/EventScheduled",
     competitor: [{ "@type": "SportsTeam", name: home }, { "@type": "SportsTeam", name: away }],
-    url: `https://lowblock.ir/matches/${encodeURIComponent(match.providerMatchId)}`,
+    url: `https://lowblock.ir${matchPublicPath(match)}`,
   };
 
   const breadcrumbJsonLd = {
@@ -84,7 +89,7 @@ export default async function MatchPage({ params }: Props) {
       { "@type": "ListItem", position: 1, name: "Home", item: "https://lowblock.ir/" },
       { "@type": "ListItem", position: 2, name: "Football predictions", item: "https://lowblock.ir/matches" },
       ...(league ? [{ "@type": "ListItem", position: 3, name: league.enName, item: `https://lowblock.ir/leagues/${league.code}` }] : []),
-      { "@type": "ListItem", position: league ? 4 : 3, name: `${home} vs ${away}`, item: `https://lowblock.ir/matches/${encodeURIComponent(match.providerMatchId)}` },
+      { "@type": "ListItem", position: league ? 4 : 3, name: `${home} vs ${away}`, item: `https://lowblock.ir${matchPublicPath(match)}` },
     ],
   };
 
