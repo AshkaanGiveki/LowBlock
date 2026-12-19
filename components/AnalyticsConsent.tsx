@@ -23,6 +23,14 @@ function updateGoogleConsent(choice: ConsentChoice) {
     event: "lowblock_consent_update",
     analytics_consent: choice,
   });
+  if (granted && process.env.NEXT_PUBLIC_LOWBLOCK_PREVIEW !== "true" && !document.getElementById("lowblock-gtm")) {
+    (win.dataLayer ??= []).push({ "gtm.start": Date.now(), event: "gtm.js" });
+    const script = document.createElement("script");
+    script.id = "lowblock-gtm";
+    script.async = true;
+    script.src = "https://www.googletagmanager.com/gtm.js?id=GTM-TKXCWZSL";
+    document.head.appendChild(script);
+  }
 }
 
 export function AnalyticsConsent() {
@@ -47,7 +55,7 @@ export function AnalyticsConsent() {
   if (!ready || choice) return null;
 
   const select = (next: ConsentChoice) => {
-    try { window.localStorage.setItem(CONSENT_KEY, next); } catch { return; }
+    try { window.localStorage.setItem(CONSENT_KEY, next); } catch { setChoice("denied"); return; }
     updateGoogleConsent(next);
     setChoice(next);
   };
