@@ -11,7 +11,7 @@ describe("GA4 data layer event contract", () => {
   });
 
   it("emits only the permitted, non-personal properties", () => {
-    const client = { dataLayer: [] as Record<string, string>[] };
+    const client = { dataLayer: [] as Record<string, string>[], localStorage: { getItem: () => "granted" } };
     Object.defineProperty(globalThis, "window", { value: client, configurable: true });
     trackAnalyticsEvent("first_prediction", {
       match_id: "match-1",
