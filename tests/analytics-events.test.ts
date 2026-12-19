@@ -29,7 +29,7 @@ describe("GA4 data layer event contract", () => {
   });
 
   it("drops malformed properties instead of passing them to the data layer", () => {
-    const client = { dataLayer: [] as Record<string, string>[] };
+    const client = { dataLayer: [] as Record<string, string>[], localStorage: { getItem: () => "granted" } };
     Object.defineProperty(globalThis, "window", { value: client, configurable: true });
     trackAnalyticsEvent("prediction_submitted", {
       match_id: "",
