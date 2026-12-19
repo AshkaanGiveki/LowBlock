@@ -17,11 +17,11 @@ import { headers } from "next/headers";
 export const metadata: Metadata = {
   metadataBase: new URL("https://lowblock.ir"),
   title: {
-    default: "LowBlock | Football Predictions",
+    default: "LowBlock | Predict Football Scores & Compete with Fans",
     template: "%s | LowBlock",
   },
   description:
-    "Predict football scores, follow upcoming fixtures, and climb the LowBlock leaderboard. پیش‌بینی نتایج فوتبال، ثبت امتیاز و رقابت در جدول لوبلاک.",
+    "LowBlock is a football score prediction game. Predict upcoming matches before kick-off, earn points and compete with football fans. لووبلاک؛ بازی پیش‌بینی نتایج فوتبال و رقابت با هواداران.",
   keywords: [
     "football predictions",
     "soccer predictions",
