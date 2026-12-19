@@ -42,6 +42,7 @@ import { PredictionToastCard } from "@/components/PredictionToastCard";
 type Team = { id: number; name: string; faName?: string; logoUrl: string | null };
 type Match = {
   providerMatchId: string;
+  publicMatchId?: number;
   provider?: string;
   leagueCode?: string;
   kickoffAt: Date | string;
