@@ -13,7 +13,11 @@ const CONSENT_KEY = "lowblock_analytics_consent";
 
 export function hasAnalyticsConsent() {
   if (typeof window === "undefined") return false;
-  return window.localStorage.getItem(CONSENT_KEY) === "granted";
+  try {
+    return window.localStorage?.getItem(CONSENT_KEY) === "granted";
+  } catch {
+    return false;
+  }
 }
 
 export function trackAnalyticsEvent(event: AnalyticsEventName, properties: AnalyticsEventProperties = {}) {
