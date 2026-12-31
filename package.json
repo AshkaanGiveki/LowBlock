@@ -37,6 +37,7 @@
     "worker:status": "tsx scripts/worker-status.ts",
     "download:team-logos": "tsx scripts/download-team-logos.ts",
     "rebuild:leaderboards": "tsx scripts/rebuild-leaderboards.ts",
+    "rebuild:recent-leaderboards": "tsx scripts/rebuild-recent-leaderboards.ts",
     "validate:env": "tsx scripts/validate-env.ts",
     "probe:sportsapi-ws": "tsx scripts/probe-sportsapi-websocket.ts",
     "audit:sportsapi-match-types": "tsx scripts/audit-sportsapi-match-types.ts",
@@ -52,7 +53,7 @@
     "@reduxjs/toolkit": "^2.5.0",
     "@tanstack/react-query": "^5.59.0",
     "cheerio": "^1.0.0",
-    "clsx": "^2.1.1",
+    "clsx": "^2.1.0",
     "dynaura": "^0.2.2",
     "gsap": "^3.15.0",
     "lucide-react": "^0.468.0",
@@ -63,8 +64,7 @@
     "react-dom": "^19.0.0",
     "react-redux": "^9.2.0",
     "tailwind-merge": "^3.7.0",
-    "ws": "8.23.1",
-    "zod": "^3.24.1"
+    "ws": "8.23.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.5",
