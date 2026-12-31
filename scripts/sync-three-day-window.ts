@@ -54,8 +54,9 @@ async function main() {
     let scoreBatches = 0;
     while (true) {
       const result = await runLeaderboardEngine({ recentOnly: true, batchIndex, batchSize: 5 });
+      if (!("hasMore" in result)) throw new Error("Expected a batched leaderboard result");
       scoreBatches += 1;
-      console.log(JSON.stringify({ type: "lowblock.three_request_sync_scores", batchIndex, ...result }));
+      console.log(JSON.stringify({ type: "lowblock.three_request_sync_scores", ...result }));
       if (!result.hasMore) break;
       batchIndex += 1;
     }

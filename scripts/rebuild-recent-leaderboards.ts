@@ -12,6 +12,7 @@ async function main() {
         batchIndex,
         batchSize: 5,
       });
+      if (!("hasMore" in result)) throw new Error("Expected a batched leaderboard result");
       totalScores += Number(result.scores ?? 0) + Number(result.auditScoreUpdates ?? 0);
       totalLeaderboards += Number(result.leaderboards ?? 0);
       console.log(JSON.stringify({

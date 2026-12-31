@@ -14,6 +14,7 @@ import { T } from "@/components/LanguageProvider";
 import { FEATURED_COMPETITION_CODES, LEAGUES } from "@/lib/football/leagues";
 import type { MatchRecord } from "@/lib/football/data";
 import { LocalTime } from "@/components/LocalDateTime";
+import { DesktopArena } from "@/components/DesktopArena";
 
 type Row = {
   userId: string;
@@ -52,8 +53,10 @@ export function DesktopHomeDashboard({
     LEAGUES.find((league) => league.code === code),
   ).filter(Boolean);
   return (
+    <>
+    <DesktopArena matches={matches} predictions={predictions} allPredicted={allPredicted} rows={rows} username={username} rank={rank} points={points} exact={exact} clubName={clubName} fixtureContent={fixtureContent} />
     <section
-      className="desktop-home-only desktop-home-dashboard"
+      className="desktop-home-only desktop-home-dashboard legacy-home-dashboard"
       aria-label="LowBlock dashboard"
     >
       <div className="desktop-home-heading">
@@ -107,7 +110,7 @@ export function DesktopHomeDashboard({
                       </div>
                       <b>{row.username}</b>
                       <small>
-                        {row.points.toLocaleString()} <T fa="امتیاز" en="pts" />
+                        {row.points.toLocaleString("en-US")} <T fa="امتیاز" en="pts" />
                       </small>
                     </div>
                   ))}
@@ -121,7 +124,7 @@ export function DesktopHomeDashboard({
                     >
                       <span>{index + 4}</span>
                       <b>{row.username}</b>
-                      <strong>{row.points.toLocaleString()}</strong>
+                      <strong>{row.points.toLocaleString("en-US")}</strong>
                       <ChevronLeft size={13} />
                     </Link>
                   ))}
@@ -277,6 +280,7 @@ export function DesktopHomeDashboard({
         </div>
       </div>
     </section>
+    </>
   );
 }
 
@@ -293,7 +297,7 @@ function DesktopStats({
 }) {
   const stats = [
     ["رتبه هفتگی", String(rank), "WEEKLY RANK", BarChart3],
-    ["امتیاز هفته", points.toLocaleString(), "WEEKLY POINTS", Trophy],
+    ["امتیاز هفته", points.toLocaleString("en-US"), "WEEKLY POINTS", Trophy],
     ["پیش‌بینی دقیق", String(exact), "EXACT PICKS", Target],
     ["بازی پیش‌رو", String(upcoming), "UP NEXT", Flame],
   ] as const;
