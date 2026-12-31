@@ -9,6 +9,9 @@ import { MatchAnalyticsCard } from "@/components/MatchAnalyticsCard";
 import { MatchEmptyState } from "@/components/MatchEmptyState";
 import { matchTabFor, type MatchTab } from "@/lib/football/matchState";
 import { useLanguage, T } from "@/components/LanguageProvider";
+import Link from "next/link";
+import { ArrowLeft, SlidersHorizontal } from "lucide-react";
+import { formatNumber } from "@/lib/text";
 
 type Match = React.ComponentProps<typeof MatchAnalyticsCard>["match"] & {
   leagueCode: string;
@@ -55,7 +58,7 @@ export function MatchesView({
   focusMatchId?: string;
   initialTab?: Tab;
 }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const pathname = usePathname();
   const router = useRouter();
   const [matches, setMatches] = useState<Match[]>(initialMatches);
@@ -227,9 +230,15 @@ export function MatchesView({
     query.set("tab", next);
     router.replace(`${pathname}?${query.toString()}`, { scroll: false });
   };
+  const counts = matches.reduce((result, match) => {
+    const state = matchTabFor(match, now);
+    if (state) result[state] += 1;
+    return result;
+  }, { open: 0, live: 0, started: 0 });
   return (
-    <main className="desktop-predict-page min-h-screen px-4 pb-28 pt-24 md:px-8 md:pt-32">
+    <main className="matches-arena desktop-predict-page min-h-screen px-4 pb-28 pt-24 md:px-8 md:pt-32">
       <div className="mx-auto max-w-7xl">
+        <div className="matches-arena-breadcrumb"><Link href="/">{t("خانه", "Home")}</Link><span>/</span><span>{t("مسابقات", "Matches")}</span><Link href="/predictions">{t("پیش‌بینی‌های من", "My predictions")}<ArrowLeft size={15} /></Link></div>
         <div className="desktop-page-heading mb-7">
           <p className="text-xs font-black tracking-[.18em] text-brand">
             {t("مسابقه‌ها", "MATCHES")}
@@ -244,7 +253,11 @@ export function MatchesView({
             )}
           </p>
         </div>
-        <section className="mb-6 rounded-[1.75rem] border border-white/[.08] bg-[#101512] p-3 md:p-4">
+        <div className="matches-arena-summary" aria-label={t("آمار فهرست بارگیری‌شده", "Loaded fixture overview")}>
+          <div><i /><span>{t("اتاق مسابقات", "Match centre")}<small>{t("در فهرست بارگیری‌شده", "In the loaded schedule")}</small></span></div>
+          {(["open", "live", "started"] as const).map(state => <div key={state}><span>{state === "open" ? t("فرصت پیش‌بینی", "Open for prediction") : state === "live" ? t("در جریان بازی", "In play") : t("مسابقه پایان‌یافته", "Finished matches")}</span><b>{formatNumber(counts[state], language)}</b></div>)}
+        </div>
+        <section className="matches-arena-status mb-6 rounded-[1.75rem] border border-white/[.08] bg-[#101512] p-3 md:p-4">
           <div className="mb-3 flex items-center justify-between px-1">
             <p className="text-[10px] font-black tracking-[.18em] text-[var(--muted)]">
               {t("وضعیت", "MATCH STATUS")}
@@ -289,6 +302,7 @@ export function MatchesView({
                           : "Results"
                     }
                   />
+                  <b className="matches-arena-tab-count">{formatNumber(counts[value], language)}</b>
                 </span>
               </button>
             ))}
@@ -303,6 +317,7 @@ export function MatchesView({
             className={`grid h-12 w-12 place-items-center rounded-lg border ${showAllMatches ? "border-brand bg-brand/15 text-brand" : "border-white/10 bg-white/[.03] text-white/60"}`}
           >
             <Globe2 size={19} />
+            <span className="matches-arena-filter-label">{t("همه مسابقه‌ها", "All matches")}</span>
           </motion.button>
           {availableLeagues.map((league, index) => {
             const on = showAllMatches || selected.includes(league.code);
@@ -323,6 +338,7 @@ export function MatchesView({
                   alt=""
                   className="h-7 w-7 object-contain"
                 />
+                <span className="matches-arena-filter-label">{t(league.faName, league.enName)}</span>
                 {on && (
                   <span className="absolute -right-1 -top-1 grid h-4 w-4 place-items-center rounded-full bg-brand">
                     <Check size={11} />
@@ -332,6 +348,8 @@ export function MatchesView({
             );
           })}
         </div>
+        <div className="matches-arena-list-heading"><div><SlidersHorizontal size={15} /><span>{t("برنامه مسابقات", "Match schedule")}</span><small>{formatNumber(filtered.length, language)} {t("مسابقه در این بخش", "fixtures in this view")}</small></div><span>{t("زمان‌ها بر اساس منطقه زمانی شماست", "Times shown in your local time zone")}</span></div>
+        {filtered.length > 0 && <div className="matches-arena-table-head" aria-hidden="true"><span>{t("رقابت", "Competition")}</span><span>{t("مسابقه", "Fixture")}</span><span>{t("زمان شروع", "Kickoff")}</span><span>{t("وضعیت", "Status")}</span><span>{t("پیش‌بینی شما", "Your prediction")}</span><span>{t("ثبت / تحلیل", "Prediction / Analysis")}</span></div>}
         {filtered.length ? (
           <div className="desktop-match-grid grid gap-5 xl:grid-cols-2">
             {filtered.map((match, index) => (
@@ -347,6 +365,8 @@ export function MatchesView({
                   initial={predictions[match.providerMatchId]}
                   index={index}
                   openOnMount={focusMatchId === match.providerMatchId}
+                  desktopRow
+                  onPredictionSaved={prediction => setPredictions(current => ({ ...current, [match.providerMatchId]: prediction }))}
                 />
               </motion.div>
             ))}

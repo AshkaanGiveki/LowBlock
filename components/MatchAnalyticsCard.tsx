@@ -13,11 +13,15 @@ export function MatchAnalyticsCard({
   initial,
   index,
   openOnMount = false,
+  desktopRow = false,
+  onPredictionSaved,
 }: {
   match: React.ComponentProps<typeof PredictionCard>["match"];
   initial?: { homeGoals: number; awayGoals: number };
   index: number;
   openOnMount?: boolean;
+  desktopRow?: boolean;
+  onPredictionSaved?: React.ComponentProps<typeof PredictionCard>["onPredictionSaved"];
 }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
@@ -47,6 +51,8 @@ export function MatchAnalyticsCard({
         initial={initial}
         index={index}
         openOnMount={openOnMount}
+        desktopRow={desktopRow}
+        onPredictionSaved={onPredictionSaved}
       />
       {open && started && (
         <MatchAnalytics

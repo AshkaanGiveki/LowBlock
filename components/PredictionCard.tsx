@@ -38,6 +38,7 @@ import { DrawerCompetitionMeta } from "./DrawerCompetitionMeta";
 import { LIVE_SCORE_UI_ENABLED } from "@/lib/football/liveScore";
 import { liveMatchMinute } from "@/lib/football/intelligence/presentation";
 import { PredictionToastCard } from "@/components/PredictionToastCard";
+import { DesktopMatchRow } from "@/components/DesktopMatchRow";
 
 type Team = { id: number; name: string; faName?: string; logoUrl: string | null };
 type Match = {
@@ -67,6 +68,7 @@ type Props = {
   openOnMount?: boolean;
   portalOverlays?: boolean;
   inline?: boolean;
+  desktopRow?: boolean;
   submitPrediction?: (prediction: {
     matchId: string;
     homeGoals: number;
@@ -84,6 +86,7 @@ export function PredictionCard({
   openOnMount = false,
   portalOverlays = false,
   inline = false,
+  desktopRow = false,
   submitPrediction,
 }: Props) {
   const { language, t } = useLanguage();
@@ -189,6 +192,12 @@ export function PredictionCard({
   }, []);
   useEffect(() => {
     if (!openOnMount) return;
+    // Desktop prediction is inline. Keep deep links focused on its score entry;
+    // mobile continues to open the existing drawer below.
+    if (desktopRow && window.matchMedia("(min-width: 1200px)").matches && !locked) {
+      document.querySelector<HTMLInputElement>(`[data-match-id="${CSS.escape(match.providerMatchId)}"] .matches-arena-row input`)?.focus({ preventScroll: true });
+      return;
+    }
     if (activePath !== matchRoute(match.providerMatchId))
       openMatchRoute(match.providerMatchId, pathname);
     if (locked) {
@@ -199,6 +208,7 @@ export function PredictionCard({
     onDrawerChange?.(true);
   }, [
     openOnMount,
+    desktopRow,
     locked,
     onDrawerChange,
     activePath,
@@ -370,7 +380,7 @@ export function PredictionCard({
     if (window.innerWidth < 768 && !target.closest("button, input")) open();
   };
   const renderOverlays = (overlays: React.ReactNode) =>
-    portalOverlays && typeof document !== "undefined" ? createPortal(overlays, document.body) : overlays;
+    (portalOverlays || (desktopRow && typeof window !== "undefined" && window.matchMedia("(min-width: 1200px)").matches)) && typeof document !== "undefined" ? createPortal(overlays, document.body) : overlays;
 
   if (inline) {
     return <section className="rounded-[1.4rem] border border-emerald-300/20 bg-[linear-gradient(120deg,#19352b,#101b20_70%)] p-4 text-white sm:p-5">
@@ -402,11 +412,24 @@ export function PredictionCard({
   return (
     <>
       {authToast && <AuthRedirectToast language={language} />}
+      {desktopRow && <DesktopMatchRow
+        match={liveMatch} homeName={homeName} awayName={awayName}
+        home={home} away={away} setHome={setHome} setAway={setAway}
+        busy={busy} saved={saved} hasPrediction={hasPrediction} locked={locked}
+        live={live} error={error} language={language}
+        focusOnMount={openOnMount}
+        onSubmit={() => void submit()}
+        onDetails={() => {
+          if (activePath !== matchRoute(match.providerMatchId)) openMatchRoute(match.providerMatchId, pathname);
+          setAnalyticsOpen(true);
+        }}
+      />}
       {!drawerOpen && (
         <CompetitionMeta
           competition={competition}
           included={countsInLeaderboard}
           language={language}
+          className={desktopRow ? "matches-arena-legacy-meta" : ""}
         />
       )}
       <motion.article
@@ -415,7 +438,7 @@ export function PredictionCard({
         transition={{ duration: 0.4, delay: index * 0.05 }}
         whileHover={{ y: -4 }}
         onClick={handleCardClick}
-        className="glow-card relative mb-5 overflow-hidden rounded-2xl border border-brand/55 bg-transparent shadow-[0_18px_55px_rgba(0,0,0,.24)] transition-colors hover:border-brand"
+        className={`${desktopRow ? "matches-arena-legacy-card " : ""}glow-card relative mb-5 overflow-hidden rounded-2xl border border-brand/55 bg-transparent shadow-[0_18px_55px_rgba(0,0,0,.24)] transition-colors hover:border-brand`}
       >
         <div className="relative rounded-[15px] border border-brand/20 bg-transparent px-5 pb-14 pt-5 backdrop-blur-sm">
           <div className="mb-4 flex items-center justify-between text-[10px] font-bold text-white/80">
@@ -722,10 +745,12 @@ function CompetitionMeta({
   competition,
   included,
   language,
+  className = "",
 }: {
   competition?: ReturnType<typeof getLeague>;
   included: boolean;
   language: "fa" | "en";
+  className?: string;
 }) {
   if (!competition) return null;
   const label =
@@ -737,7 +762,7 @@ function CompetitionMeta({
         ? "Global leaderboard"
         : "Outside global leaderboard";
   return (
-    <div className="pointer-events-none relative z-10 -mb-12 flex items-center justify-between px-5 pt-3">
+    <div className={`${className} pointer-events-none relative z-10 -mb-12 flex items-center justify-between px-5 pt-3`}>
       <img
         src={competition.logo}
         alt={language === "fa" ? competition.faName : competition.enName}
