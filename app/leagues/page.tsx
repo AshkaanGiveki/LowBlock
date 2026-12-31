@@ -12,9 +12,9 @@ export const revalidate = 1800;
 
 export default function LeaguesPage() {
   return (
-    <main className="min-h-screen pb-24 pt-20">
+    <main className="leagues-arena min-h-screen pb-24 pt-20">
       <div className="mx-auto max-w-7xl px-4 md:px-8">
-        <section className="relative overflow-hidden rounded-[2rem] border border-white/[.08] bg-[radial-gradient(circle_at_top_right,rgba(127,255,0,.14),transparent_35%),linear-gradient(145deg,#17251b,#0d130f)] p-6 md:p-10">
+        <section className="leagues-arena-hero relative overflow-hidden rounded-[2rem] border border-white/[.08] bg-[radial-gradient(circle_at_top_right,rgba(127,255,0,.14),transparent_35%),linear-gradient(145deg,#17251b,#0d130f)] p-6 md:p-10">
           <div className="absolute -bottom-20 -left-16 h-48 w-48 rounded-full bg-brand/10 blur-3xl" />
           <div className="relative flex items-start gap-4">
             <div className="rounded-2xl border border-brand/20 bg-brand/10 p-3 text-brand">

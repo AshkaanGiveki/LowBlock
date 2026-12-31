@@ -41,13 +41,13 @@ export function LeagueBrowser() {
       setFavorites(data.favoriteTournamentIds);
   };
   return (
-    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+    <div className="league-browser grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       {LEAGUES.map((league) => {
         const favorite = favorites.includes(league.code);
         return (
           <div
             key={league.code}
-            className="group flex items-center gap-4 rounded-2xl border border-white/10 bg-[#101512] p-4 transition hover:-translate-y-0.5 hover:border-brand/40 hover:bg-[#142019]"
+            className="league-browser-item group flex items-center gap-4 rounded-2xl border border-white/10 bg-[#101512] p-4 transition hover:-translate-y-0.5 hover:border-brand/40 hover:bg-[#142019]"
           >
             <Link
               href={`/leagues/${league.code}`}

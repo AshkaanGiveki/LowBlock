@@ -22,7 +22,7 @@ export function PredictionHistory({ rows }: { rows: Row[] }) {
   const { language, t } = useLanguage();
   const [selected, setSelected] = useState<string | null>(null);
   return (
-    <main className="min-h-screen px-4 pb-28 pt-24 md:px-8 md:pt-32">
+    <main className="prediction-history-arena min-h-screen px-4 pb-28 pt-24 md:px-8 md:pt-32">
       <div className="mx-auto max-w-5xl">
         <section className="rounded-3xl border border-white/10 bg-[linear-gradient(135deg,#17261f,#0c100e)] p-6">
           <p className="text-xs font-black tracking-[.18em] text-brand">
@@ -40,7 +40,7 @@ export function PredictionHistory({ rows }: { rows: Row[] }) {
           </div>
         </section>
         {rows.length ? (
-          <div className="mt-5 space-y-3">
+          <div className="prediction-history-list mt-5 space-y-3">
             {rows.map((row) => (
               <button
                 type="button"
@@ -48,7 +48,7 @@ export function PredictionHistory({ rows }: { rows: Row[] }) {
                 onClick={() =>
                   row.actualHome !== null && setSelected(row.matchId)
                 }
-                className="block w-full rounded-2xl border border-white/10 bg-[#101512] p-4 text-start transition hover:border-brand/50"
+                className="prediction-history-row block w-full rounded-2xl border border-white/10 bg-[#101512] p-4 text-start transition hover:border-brand/50"
               >
                 <div className="flex items-center justify-between text-[10px] text-[var(--muted)]">
                   <span className="flex items-center gap-1">

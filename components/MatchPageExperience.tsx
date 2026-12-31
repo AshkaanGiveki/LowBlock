@@ -34,10 +34,10 @@ export function MatchPageExperience({match,initial,leagueName,leagueFaName,leagu
   const statusLabel = finished ? (fa ? "پایان‌یافته" : "Final") : live ? (fa ? "زنده" : "Live") : (fa ? "به‌زودی" : "Upcoming");
 
   return (
-    <main lang={language} dir={fa ? "rtl" : "ltr"} className="relative min-h-screen overflow-clip px-3 pb-28 pt-20 sm:px-5 md:pt-24">
+    <main lang={language} dir={fa ? "rtl" : "ltr"} className="match-detail-arena relative min-h-screen overflow-clip px-3 pb-28 pt-20 sm:px-5 md:pt-24">
       <div className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-[radial-gradient(ellipse_at_50%_0%,#16372a,transparent_72%)]" />
       <div className="relative mx-auto max-w-[64rem]">
-        <section className="rounded-[1.75rem] border border-white/[.1] bg-[#0b2119]/90 p-4 shadow-2xl shadow-black/20 sm:p-6" aria-labelledby="match-page-title">
+        <section className="match-detail-hero rounded-[1.75rem] border border-white/[.1] bg-[#0b2119]/90 p-4 shadow-2xl shadow-black/20 sm:p-6" aria-labelledby="match-page-title">
           <div className="flex items-center justify-between gap-3 text-[10px] font-black uppercase tracking-[.16em] text-brand sm:text-xs">
             <span>{leagueName}</span>
             <span className={live ? "rounded-full bg-brand/15 px-3 py-1 text-brand" : "text-white/55"}>{statusLabel}</span>

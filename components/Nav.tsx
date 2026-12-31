@@ -79,7 +79,7 @@ export function Nav({ h2hEnabled }: { h2hEnabled: boolean }) {
     );
   return (
     <>
-      {(pathname === "/" || pathname === "/matches" || pathname.startsWith("/matches/")) && <ArenaHeader avatar={avatar} username={username} profileHref={profileHref} h2hEnabled={h2hEnabled} />}
+      <ArenaHeader avatar={avatar} username={username} profileHref={profileHref} h2hEnabled={h2hEnabled} />
       <header className="fixed inset-x-0 top-0 z-50 h-[70px] border-b border-white/[.07] bg-[#080b0a]/85 backdrop-blur-2xl">
         <div className="relative mx-auto h-full max-w-7xl px-5 md:px-8">
           <LanguageMenu language={language} setLanguage={setLanguage} fa={fa} />

@@ -44,9 +44,9 @@ export function LeaderboardView({
   const number = (value: number) =>
     formatNumber(value, language, { maximumFractionDigits: 1 });
   return (
-    <main className="min-h-screen px-4 pb-28 pt-24 md:px-8 md:pt-32">
+    <main className="leaderboard-arena min-h-screen px-4 pb-28 pt-24 md:px-8 md:pt-32">
       <div className="mx-auto max-w-6xl">
-        <section className="relative overflow-hidden rounded-[2rem] border border-white/[.08] bg-[radial-gradient(circle_at_15%_15%,rgba(32,184,121,.24),transparent_35%),linear-gradient(145deg,#13231b,#090d0b)] p-6 md:p-10">
+        <section className="leaderboard-arena-hero relative overflow-hidden rounded-[2rem] border border-white/[.08] bg-[radial-gradient(circle_at_15%_15%,rgba(32,184,121,.24),transparent_35%),linear-gradient(145deg,#13231b,#090d0b)] p-6 md:p-10">
           <div className="relative">
             <div className="inline-flex items-center gap-2 rounded-full border border-brand/30 bg-brand/10 px-3 py-1.5 text-xs font-black text-brand">
               <Crown size={14} />
